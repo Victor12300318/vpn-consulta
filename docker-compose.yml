@@ -1,7 +1,7 @@
 services:
   # FortiClient VPN que expõe um proxy SOCKS5 na porta 1080 (mesma imagem do
-  # projeto isize-vpn-sftp). Fica só na rede interna deste compose, com nome
-  # próprio, para não se confundir com o "forticlient" do outro projeto.
+  # projeto isize-vpn-sftp), com nome próprio para não se confundir com o
+  # "forticlient" do outro projeto.
   consulta-vpn:
     image: henry42/forticlient-with-proxy:latest
     privileged: true # necessário para a interface TUN da VPN
@@ -22,14 +22,7 @@ services:
       - HTTPS_PROXY=${VPN_PROXY_URL:-socks5://consulta-vpn:1080}
       # Opcional: se definida, as requisições precisam do header X-API-Key.
       - API_KEY=${API_KEY:-}
-    networks:
-      - default # para alcançar o consulta-vpn
-      - easypanel # para o Traefik do Easypanel alcançar este serviço
     depends_on:
       - consulta-vpn
-    # Sem "ports" nem "container_name": o domínio é ligado na aba Domains
-    # do Easypanel (serviço consultar-cpf, porta 8080) e o Traefik faz o resto.
-
-networks:
-  easypanel:
-    external: true
+    # Sem "ports", "container_name" nem "networks": a rede e o domínio ficam por
+    # conta do Easypanel (aba Domains: serviço consultar-cpf, porta 8080).
