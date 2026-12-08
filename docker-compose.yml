@@ -1,22 +1,35 @@
 services:
+  # FortiClient VPN que expõe um proxy SOCKS5 na porta 1080 (mesma imagem do
+  # projeto isize-vpn-sftp). Fica só na rede interna deste compose, com nome
+  # próprio, para não se confundir com o "forticlient" do outro projeto.
+  consulta-vpn:
+    image: henry42/forticlient-with-proxy:latest
+    privileged: true # necessário para a interface TUN da VPN
+    environment:
+      - VPNADDR=${VPN_ADDR:?defina VPN_ADDR (ip:porta)}
+      - VPNUSER=${VPN_USER:?defina VPN_USER}
+      - VPNPASS=${VPN_PASS:?defina VPN_PASS}
+    restart: unless-stopped
+
   consultar-cpf:
     build: .
     restart: unless-stopped
     environment:
       - PORT=8080
       - UPSTREAM_URL=${UPSTREAM_URL:-http://192.168.101.37:8001}
-      - API_KEY=${API_KEY:?defina API_KEY no ambiente do Easypanel}
-      # Saída pela VPN: proxy SOCKS5 do container FortiClient que já roda
-      # no projeto isize-vpn-sftp (container_name fc_vpn_proxy, rede easypanel).
-      - HTTP_PROXY=${VPN_PROXY_URL:-socks5://fc_vpn_proxy:1080}
-      - HTTPS_PROXY=${VPN_PROXY_URL:-socks5://fc_vpn_proxy:1080}
+      # Saída pela VPN: proxy SOCKS5 do container acima.
+      - HTTP_PROXY=${VPN_PROXY_URL:-socks5://consulta-vpn:1080}
+      - HTTPS_PROXY=${VPN_PROXY_URL:-socks5://consulta-vpn:1080}
+      # Opcional: se definida, as requisições precisam do header X-API-Key.
+      - API_KEY=${API_KEY:-}
     networks:
-      - easypanel
+      - default # para alcançar o consulta-vpn
+      - easypanel # para o Traefik do Easypanel alcançar este serviço
+    depends_on:
+      - consulta-vpn
     # Sem "ports" nem "container_name": o domínio é ligado na aba Domains
     # do Easypanel (serviço consultar-cpf, porta 8080) e o Traefik faz o resto.
 
-# Rede global do Easypanel: é por ela que este serviço enxerga o fc_vpn_proxy
-# e que o Traefik enxerga este serviço.
 networks:
   easypanel:
     external: true

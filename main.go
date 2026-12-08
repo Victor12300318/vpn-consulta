@@ -17,7 +17,7 @@ var (
 	listenAddr = getenv("PORT", ":8080")
 	// Base do serviço consultado (env UPSTREAM_URL).
 	upstreamURL = getenv("UPSTREAM_URL", "http://192.168.101.37:8001")
-	// Chave exigida no header X-API-Key (env API_KEY, obrigatória).
+	// Chave opcional (env API_KEY): se definida, é exigida no header X-API-Key.
 	apiKey = os.Getenv("API_KEY")
 
 	client = &http.Client{Timeout: 15 * time.Second}
@@ -36,7 +36,7 @@ func main() {
 	}
 
 	if apiKey == "" {
-		log.Fatal("API_KEY não definida: o serviço não inicia sem chave de acesso")
+		log.Print("aviso: API_KEY não definida, o endpoint está aberto a qualquer chamador")
 	}
 
 	http.HandleFunc("/consultar", consultarHandler)
@@ -50,11 +50,11 @@ func main() {
 //	GET  /consultar?cpf=52998224725
 //	POST /consultar   {"cpf": "529.982.247-25"}
 //
-// Toda requisição precisa do header X-API-Key com o valor de API_KEY.
-// A saída para o upstream respeita HTTP_PROXY/HTTPS_PROXY (ex.: socks5://fc_vpn_proxy:1080),
+// Se API_KEY estiver definida, toda requisição precisa do header X-API-Key.
+// A saída para o upstream respeita HTTP_PROXY/HTTPS_PROXY (ex.: socks5://consulta-vpn:1080),
 // que é como o serviço alcança a rede da VPN quando roda na VPS.
 func consultarHandler(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) != 1 {
+	if apiKey != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) != 1 {
 		writeError(w, http.StatusUnauthorized, "header X-API-Key ausente ou inválido")
 		return
 	}
