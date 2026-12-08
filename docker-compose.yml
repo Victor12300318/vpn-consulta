@@ -1,0 +1,22 @@
+services:
+  consultar-cpf:
+    build: .
+    restart: unless-stopped
+    environment:
+      - PORT=8080
+      - UPSTREAM_URL=${UPSTREAM_URL:-http://192.168.101.37:8001}
+      - API_KEY=${API_KEY:?defina API_KEY no ambiente do Easypanel}
+      # Saída pela VPN: proxy SOCKS5 do container FortiClient que já roda
+      # no projeto isize-vpn-sftp (container_name fc_vpn_proxy, rede easypanel).
+      - HTTP_PROXY=${VPN_PROXY_URL:-socks5://fc_vpn_proxy:1080}
+      - HTTPS_PROXY=${VPN_PROXY_URL:-socks5://fc_vpn_proxy:1080}
+    networks:
+      - easypanel
+    # Sem "ports" nem "container_name": o domínio é ligado na aba Domains
+    # do Easypanel (serviço consultar-cpf, porta 8080) e o Traefik faz o resto.
+
+# Rede global do Easypanel: é por ela que este serviço enxerga o fc_vpn_proxy
+# e que o Traefik enxerga este serviço.
+networks:
+  easypanel:
+    external: true

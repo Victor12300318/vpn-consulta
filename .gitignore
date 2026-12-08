@@ -1,0 +1,13 @@
+# Credenciais
+.env
+.env.*
+!.env.example
+
+# Binários
+*.exe
+consultar-cpf
+
+# Sistema
+.DS_Store
+Thumbs.db
+Desktop.ini

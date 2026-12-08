@@ -1,0 +1,7 @@
+*.exe
+.env
+.env.*
+.git
+.gitignore
+*.md
+docker-compose*.yml
