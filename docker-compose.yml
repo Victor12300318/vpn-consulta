@@ -18,8 +18,8 @@ services:
       - PORT=8080
       - UPSTREAM_URL=${UPSTREAM_URL:-http://192.168.101.37:8001}
       # Saída pela VPN: proxy SOCKS5 do container acima.
-      - HTTP_PROXY=${VPN_PROXY_URL:-socks5://consulta-vpn:1080}
-      - HTTPS_PROXY=${VPN_PROXY_URL:-socks5://consulta-vpn:1080}
+      - HTTP_PROXY=socks5://consulta-vpn:1080
+      - HTTPS_PROXY=socks5://consulta-vpn:1080
       # Opcional: se definida, as requisições precisam do header X-API-Key.
       - API_KEY=${API_KEY:-}
     depends_on:
