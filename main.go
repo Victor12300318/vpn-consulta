@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -40,6 +42,7 @@ func main() {
 	}
 
 	http.HandleFunc("/consultar", consultarHandler)
+	http.HandleFunc("/resultado", resultadoHandler)
 
 	log.Printf("escutando em %s -> %s", listenAddr, upstreamURL)
 	log.Fatal(http.ListenAndServe(listenAddr, nil))
@@ -54,8 +57,7 @@ func main() {
 // A saída para o upstream respeita HTTP_PROXY/HTTPS_PROXY (ex.: socks5://consulta-vpn:1080),
 // que é como o serviço alcança a rede da VPN quando roda na VPS.
 func consultarHandler(w http.ResponseWriter, r *http.Request) {
-	if apiKey != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) != 1 {
-		writeError(w, http.StatusUnauthorized, "header X-API-Key ausente ou inválido")
+	if !autorizado(w, r) {
 		return
 	}
 
@@ -89,24 +91,11 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := strings.TrimRight(upstreamURL, "/") + "/api/checkbem?" + url.Values{"cpf": {cpf}}.Encode()
-
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
+	req, err := novaReqUpstream(r.Context(), "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
 		return
 	}
-
-	// Mesmos headers do curl original. Accept-Encoding fica de fora de propósito:
-	// sem ele o Go negocia gzip sozinho e já entrega o corpo descompactado.
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0")
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
-	req.Header.Set("Referer", strings.TrimRight(upstreamURL, "/")+"/dashboard/operador")
-	req.Header.Set("Cookie", "active_theme=vercel")
-	req.Header.Set("Priority", "u=0")
-	req.Header.Set("Pragma", "no-cache")
-	req.Header.Set("Cache-Control", "no-cache")
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -125,6 +114,109 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("cpf=%s erro ao repassar resposta: %v", cpf, err)
 	}
 	log.Printf("cpf=%s status=%d", cpf, resp.StatusCode)
+}
+
+// resultadoHandler busca a lista completa em /api/results e devolve só os
+// registros do CPF pedido, exatamente como vieram do sistema.
+//
+//	GET /resultado?cpf=52998224725
+//
+// Resposta: {"cpf": "...", "total": N, "resultados": [...]}. Sem registro para o
+// CPF a resposta é 200 com total 0, para quem está aguardando o processamento.
+func resultadoHandler(w http.ResponseWriter, r *http.Request) {
+	if !autorizado(w, r) {
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeError(w, http.StatusMethodNotAllowed, "use GET")
+		return
+	}
+
+	cpf := somenteDigitos(r.URL.Query().Get("cpf"))
+	if len(cpf) != 11 {
+		writeError(w, http.StatusBadRequest, "cpf deve ter 11 dígitos")
+		return
+	}
+
+	req, err := novaReqUpstream(r.Context(), "/api/results")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
+		return
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("resultado cpf=%s erro: %v", cpf, err)
+		writeError(w, http.StatusBadGateway, "falha ao consultar o serviço: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("resultado cpf=%s status do serviço=%d", cpf, resp.StatusCode)
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("o serviço respondeu %d ao listar os resultados", resp.StatusCode))
+		return
+	}
+
+	// RawMessage mantém cada registro byte a byte (ordem das chaves, 90.0 etc.).
+	var todos []json.RawMessage
+	if err := json.NewDecoder(resp.Body).Decode(&todos); err != nil {
+		log.Printf("resultado cpf=%s resposta inesperada: %v", cpf, err)
+		writeError(w, http.StatusBadGateway, "resposta inesperada do serviço: esperava uma lista JSON")
+		return
+	}
+
+	achados := []json.RawMessage{}
+	for _, item := range todos {
+		var reg struct {
+			CPF any `json:"CPF ENVIADO"`
+		}
+		if json.Unmarshal(item, &reg) != nil || reg.CPF == nil {
+			continue
+		}
+		if somenteDigitos(fmt.Sprint(reg.CPF)) == cpf {
+			achados = append(achados, item)
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	json.NewEncoder(w).Encode(map[string]any{
+		"cpf":        cpf,
+		"total":      len(achados),
+		"resultados": achados,
+	})
+	log.Printf("resultado cpf=%s total=%d de %d", cpf, len(achados), len(todos))
+}
+
+// autorizado confere o header X-API-Key quando API_KEY está definida.
+// Se devolver false, a resposta 401 já foi escrita.
+func autorizado(w http.ResponseWriter, r *http.Request) bool {
+	if apiKey != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) != 1 {
+		writeError(w, http.StatusUnauthorized, "header X-API-Key ausente ou inválido")
+		return false
+	}
+	return true
+}
+
+// novaReqUpstream monta um GET para o sistema com os mesmos headers do navegador.
+// Accept-Encoding fica de fora de propósito: sem ele o Go negocia gzip sozinho
+// e já entrega o corpo descompactado.
+func novaReqUpstream(ctx context.Context, caminho string) (*http.Request, error) {
+	base := strings.TrimRight(upstreamURL, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+caminho, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0")
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
+	req.Header.Set("Referer", base+"/dashboard/operador")
+	req.Header.Set("Cookie", "active_theme=vercel")
+	req.Header.Set("Priority", "u=0")
+	req.Header.Set("Pragma", "no-cache")
+	req.Header.Set("Cache-Control", "no-cache")
+	return req, nil
 }
 
 func somenteDigitos(s string) string {
@@ -155,6 +247,23 @@ func cpfValido(cpf string) bool {
 		}
 	}
 	return true
+}
+
+// normalizaTelefone devolve o celular no formato DDD + 9 dígitos (ex.: 11987654321).
+// Aceita pontuação, espaços, o código do país (+55) e o zero de operadora na frente.
+// Qualquer coisa que não termine como celular de 11 dígitos é rejeitada.
+func normalizaTelefone(s string) (string, bool) {
+	t := somenteDigitos(s)
+	if len(t) == 13 && strings.HasPrefix(t, "55") {
+		t = t[2:]
+	}
+	if len(t) == 12 && t[0] == '0' {
+		t = t[1:]
+	}
+	if len(t) != 11 || t[0] == '0' || t[1] == '0' || t[2] != '9' {
+		return "", false
+	}
+	return t, true
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
