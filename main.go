@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -21,6 +22,9 @@ var (
 	upstreamURL = getenv("UPSTREAM_URL", "http://192.168.101.37:8001")
 	// Chave opcional (env API_KEY): se definida, é exigida no header X-API-Key.
 	apiKey = os.Getenv("API_KEY")
+	// Quem aparece como responsável pelo envio no sistema (env COLABORADOR e SUPERVISAO).
+	colaborador = getenv("COLABORADOR", "Mariana")
+	supervisao  = getenv("SUPERVISAO", "Idalina")
 
 	client = &http.Client{Timeout: 15 * time.Second}
 )
@@ -48,10 +52,15 @@ func main() {
 	log.Fatal(http.ListenAndServe(listenAddr, nil))
 }
 
-// consultarHandler recebe o CPF e repassa a consulta para /api/checkbem.
+// consultarHandler consulta o CPF em /api/checkbem e, com os dados retornados,
+// envia o cadastro para /api/submit.
 //
-//	GET  /consultar?cpf=52998224725
-//	POST /consultar   {"cpf": "529.982.247-25"}
+//	GET  /consultar?cpf=52998224725&telefone=11987654321
+//	POST /consultar   {"cpf": "529.982.247-25", "telefone": "(11) 98765-4321"}
+//
+// CPF e telefone são validados antes de qualquer chamada ao sistema. O envio só
+// acontece se a consulta responder 200 com nome, data de nascimento e nome da mãe.
+// Cada chamada bem-sucedida cria um registro: não há repetição automática.
 //
 // Se API_KEY estiver definida, toda requisição precisa do header X-API-Key.
 // A saída para o upstream respeita HTTP_PROXY/HTTPS_PROXY (ex.: socks5://consulta-vpn:1080),
@@ -61,20 +70,22 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var cpf string
+	var cpf, telefone string
 
 	switch r.Method {
 	case http.MethodGet:
 		cpf = r.URL.Query().Get("cpf")
+		telefone = r.URL.Query().Get("telefone")
 	case http.MethodPost:
 		var body struct {
-			CPF string `json:"cpf"`
+			CPF      string `json:"cpf"`
+			Telefone string `json:"telefone"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "corpo JSON inválido, esperado {\"cpf\": \"...\"}")
+			writeError(w, http.StatusBadRequest, "corpo JSON inválido, esperado {\"cpf\": \"...\", \"telefone\": \"...\"}")
 			return
 		}
-		cpf = body.CPF
+		cpf, telefone = body.CPF, body.Telefone
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		writeError(w, http.StatusMethodNotAllowed, "use GET ou POST")
@@ -90,30 +101,120 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "cpf inválido")
 		return
 	}
+	telefone, ok := normalizaTelefone(telefone)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "telefone inválido: informe um celular com DDD, 11 dígitos (ex.: 11987654321)")
+		return
+	}
 
-	req, err := novaReqUpstream(r.Context(), "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode())
+	// 1) Consulta os dados do CPF.
+	req, err := novaReqUpstream(r.Context(), http.MethodGet, "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode(), nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
 		return
 	}
-
-	resp, err := client.Do(req)
+	statusConsulta, corpoConsulta, err := chamaUpstream(req)
 	if err != nil {
-		log.Printf("cpf=%s erro: %v", cpf, err)
-		writeError(w, http.StatusBadGateway, "falha ao consultar o serviço: "+err.Error())
+		log.Printf("cpf=%s erro na consulta: %v", cpf, err)
+		writeError(w, http.StatusBadGateway, "falha ao consultar o serviço (nada foi enviado): "+err.Error())
 		return
 	}
-	defer resp.Body.Close()
 
-	// Devolve status, content-type e corpo exatamente como vieram.
-	if ct := resp.Header.Get("Content-Type"); ct != "" {
-		w.Header().Set("Content-Type", ct)
+	saida := map[string]any{
+		"cpf":      cpf,
+		"telefone": telefone,
+		"enviado":  false,
+		"consulta": map[string]any{"status": statusConsulta, "resposta": corpoComoJSON(corpoConsulta)},
 	}
-	w.WriteHeader(resp.StatusCode)
-	if _, err := io.Copy(w, resp.Body); err != nil {
-		log.Printf("cpf=%s erro ao repassar resposta: %v", cpf, err)
+
+	var dados struct {
+		Nome    string `json:"nome"`
+		Nasc    string `json:"data_nascimento"`
+		NomeMae string `json:"nome_mae"`
 	}
-	log.Printf("cpf=%s status=%d", cpf, resp.StatusCode)
+	ilegivel := json.Unmarshal(corpoConsulta, &dados) != nil
+	nome, nasc, mae := strings.TrimSpace(dados.Nome), strings.TrimSpace(dados.Nasc), strings.TrimSpace(dados.NomeMae)
+	if statusConsulta != http.StatusOK || ilegivel || nome == "" || nasc == "" || mae == "" {
+		log.Printf("cpf=%s consulta status=%d sem dados completos, nada enviado", cpf, statusConsulta)
+		saida["erro"] = "a consulta não retornou nome, data de nascimento e nome da mãe; nada foi enviado"
+		writeJSON(w, http.StatusUnprocessableEntity, saida)
+		return
+	}
+
+	// 2) Envia o cadastro com os dados da consulta.
+	var corpoEnvio bytes.Buffer
+	enc := json.NewEncoder(&corpoEnvio)
+	enc.SetEscapeHTML(false)
+	enc.Encode(struct {
+		CPF         string `json:"cpf_consulta"`
+		Nome        string `json:"nome_consulta"`
+		Nasc        string `json:"nasc_consulta"`
+		Mae         string `json:"mae_consulta"`
+		Telefone    string `json:"telefone_mailing"`
+		Colaborador string `json:"colaborador"`
+		Supervisao  string `json:"supervisao"`
+	}{cpf, nome, nasc, mae, telefone, colaborador, supervisao})
+
+	req, err = novaReqUpstream(r.Context(), http.MethodPost, "/api/submit", &corpoEnvio)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", strings.TrimRight(upstreamURL, "/"))
+
+	statusEnvio, respEnvio, err := chamaUpstream(req)
+	if err != nil {
+		// Sem resposta não dá para saber se o sistema recebeu: não repetir às cegas.
+		log.Printf("cpf=%s erro no envio (pode ter sido recebido): %v", cpf, err)
+		saida["erro"] = "falha ao enviar o cadastro: " + err.Error() + ". O sistema pode ter recebido; confira em /resultado antes de reenviar"
+		writeJSON(w, http.StatusFailedDependency, saida)
+		return
+	}
+
+	saida["envio"] = map[string]any{"status": statusEnvio, "resposta": corpoComoJSON(respEnvio)}
+	log.Printf("cpf=%s consulta=%d envio=%d", cpf, statusConsulta, statusEnvio)
+
+	if statusEnvio < 200 || statusEnvio > 299 {
+		saida["erro"] = fmt.Sprintf("o sistema respondeu %d ao envio do cadastro", statusEnvio)
+		writeJSON(w, http.StatusFailedDependency, saida)
+		return
+	}
+	saida["enviado"] = true
+	writeJSON(w, http.StatusOK, saida)
+}
+
+// chamaUpstream executa a requisição e devolve status e corpo (até 1 MB).
+func chamaUpstream(req *http.Request) (int, []byte, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	corpo, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return 0, nil, err
+	}
+	return resp.StatusCode, corpo, nil
+}
+
+// corpoComoJSON embute a resposta do sistema como JSON quando ela é JSON válido;
+// caso contrário devolve o texto, para não quebrar a resposta ao chamador.
+func corpoComoJSON(b []byte) any {
+	if json.Valid(b) {
+		return json.RawMessage(b)
+	}
+	return string(b)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		log.Printf("erro ao escrever a resposta: %v", err)
+	}
 }
 
 // resultadoHandler busca a lista completa em /api/results e devolve só os
@@ -139,7 +240,7 @@ func resultadoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, err := novaReqUpstream(r.Context(), "/api/results")
+	req, err := novaReqUpstream(r.Context(), http.MethodGet, "/api/results", nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
 		return
@@ -199,12 +300,12 @@ func autorizado(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// novaReqUpstream monta um GET para o sistema com os mesmos headers do navegador.
+// novaReqUpstream monta uma requisição ao sistema com os mesmos headers do navegador.
 // Accept-Encoding fica de fora de propósito: sem ele o Go negocia gzip sozinho
 // e já entrega o corpo descompactado.
-func novaReqUpstream(ctx context.Context, caminho string) (*http.Request, error) {
+func novaReqUpstream(ctx context.Context, metodo, caminho string, corpo io.Reader) (*http.Request, error) {
 	base := strings.TrimRight(upstreamURL, "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+caminho, nil)
+	req, err := http.NewRequestWithContext(ctx, metodo, base+caminho, corpo)
 	if err != nil {
 		return nil, err
 	}

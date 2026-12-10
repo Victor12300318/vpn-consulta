@@ -20,6 +20,9 @@ services:
       # Saída pela VPN: proxy SOCKS5 do container acima.
       - HTTP_PROXY=socks5://consulta-vpn:1080
       - HTTPS_PROXY=socks5://consulta-vpn:1080
+      # Quem aparece como responsável pelo envio no sistema.
+      - COLABORADOR=${COLABORADOR:-Mariana}
+      - SUPERVISAO=${SUPERVISAO:-Idalina}
       # Opcional: se definida, as requisições precisam do header X-API-Key.
       - API_KEY=${API_KEY:-}
     depends_on:
