@@ -169,14 +169,18 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	// reenviar ao sistema, e entrega aos destinos como se tivesse acabado de sair.
 	if c := cacheAtual(); c != nil && !forcar {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		res, em, ok, err := c.BuscarResultado(ctx, cpf, limiteCache())
+		g, ok, err := c.BuscarResultado(ctx, cpf, limiteCache())
 		cancel()
 		if err != nil {
 			log.Printf("cpf=%s cache indisponível, seguindo para o sistema: %v", cpf, err)
 		} else if ok {
+			res, em := g.Resultado, g.Em
 			origem, desfecho = "cache", statusDe(res.Elegivel)
+			// Mesmo formato da consulta normal: o agente lê os dados cadastrais
+			// de "consulta" e vê "enviado": true.
 			saida := map[string]any{
-				"cpf": cpf, "telefone": telefone, "enviado": false, "origem": "cache",
+				"cpf": cpf, "telefone": telefone, "enviado": true, "origem": "cache",
+				"consulta": map[string]any{"status": http.StatusOK, "resposta": corpoComoJSON(g.Consulta)},
 				"resultado": map[string]any{
 					"status": statusDe(res.Elegivel), "elegivel": res.Elegivel, "score": res.Score,
 					"motivo": res.Observacao, "mensagem": textoContexto(res), "obtido_em": em,
@@ -186,7 +190,15 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 				id := orq.criar(cpf, telefone, d, EtapaInjetando, "resultado reaproveitado do banco, obtido em "+em.Local().Format("02/01/2006 15:04"))
 				texto := textoContexto(res)
 				orq.atualizar(id, "", func(a *Acompanhamento) { a.Resultado = &res; a.Contexto = texto })
-				go orq.EnviarContexto(id)
+				go func() {
+					// O callback não pode chegar antes de o agente terminar a resposta
+					// da tool (ex.: encerrar o atendimento antes do "Encontrei no nome de...").
+					if d.CallbackURL != "" && atrasoCallbackCache > 0 {
+						orq.atualizar(id, fmt.Sprintf("aguardando %s antes de enviar o callback", atrasoCallbackCache), nil)
+						time.Sleep(atrasoCallbackCache)
+					}
+					orq.EnviarContexto(id)
+				}()
 				saida["acompanhamento"] = map[string]any{"id": id, "conversation_id": d.ConversationID, "etapa": EtapaInjetando, "callback": d.CallbackURL != ""}
 			}
 			log.Printf("cpf=%s resultado do cache (%s, obtido em %s)", cpf, statusDe(res.Elegivel), em.Format(time.RFC3339))

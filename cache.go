@@ -18,8 +18,9 @@ import (
 // CPF repetido seja respondido sem consultar nem reenviar ao sistema.
 type Cache interface {
 	// BuscarResultado devolve o último resultado finalizado do CPF obtido a
-	// partir de desde (zero: qualquer data).
-	BuscarResultado(ctx context.Context, cpf string, desde time.Time) (res ResultadoCPF, em time.Time, ok bool, err error)
+	// partir de desde (zero: qualquer data), junto com a resposta de
+	// /api/checkbem guardada. Sem uma das duas, ok é false.
+	BuscarResultado(ctx context.Context, cpf string, desde time.Time) (g Guardado, ok bool, err error)
 	// SalvarConsulta guarda os dados devolvidos por /api/checkbem.
 	SalvarConsulta(ctx context.Context, cpf, telefone, nome, nasc, mae string, resposta json.RawMessage) error
 	// SalvarResultado guarda o resultado finalizado do score.
@@ -101,12 +102,33 @@ func textoValidade() string {
 	return validadeCache.String()
 }
 
+// atrasoCallbackCache segura o callback de um resultado vindo do cache, que
+// senão chegaria ao n8n antes de o agente terminar o turno.
+// CACHE_ATRASO_CALLBACK: padrão 20s; "0" envia na hora.
+var atrasoCallbackCache = func() time.Duration {
+	v := strings.TrimSpace(getenv("CACHE_ATRASO_CALLBACK", "20s"))
+	if v == "0" {
+		return 0
+	}
+	if d, err := time.ParseDuration(v); err == nil && d >= 0 {
+		return d
+	}
+	return 20 * time.Second
+}()
+
 // limiteCache é a data mais antiga de resultado que ainda vale.
 func limiteCache() time.Time {
 	if validadeCache == 0 {
 		return time.Time{}
 	}
 	return time.Now().Add(-validadeCache)
+}
+
+// Guardado é o que o banco devolve de um CPF já consultado.
+type Guardado struct {
+	Resultado ResultadoCPF
+	Em        time.Time       // quando o resultado foi obtido
+	Consulta  json.RawMessage // resposta de /api/checkbem (nome, nascimento, mãe)
 }
 
 const esquemaCache = `
@@ -153,25 +175,26 @@ func abrirCachePostgres(ctx context.Context, url string) (*cachePostgres, error)
 	return &cachePostgres{db}, nil
 }
 
-func (c *cachePostgres) BuscarResultado(ctx context.Context, cpf string, desde time.Time) (ResultadoCPF, time.Time, bool, error) {
+func (c *cachePostgres) BuscarResultado(ctx context.Context, cpf string, desde time.Time) (Guardado, bool, error) {
 	var (
-		r        ResultadoCPF
-		em       time.Time
-		registro []byte
+		g                  Guardado
+		registro, consulta []byte
 	)
+	r := &g.Resultado
 	err := c.db.QueryRow(ctx, `
-		SELECT elegivel, coalesce(status_proposta, ''), coalesce(score, ''), coalesce(observacao, ''), registro, resultado_em
+		SELECT elegivel, coalesce(status_proposta, ''), coalesce(score, ''), coalesce(observacao, ''),
+		       registro, resultado_em, resposta_consulta
 		FROM consultas_cpf
-		WHERE cpf = $1 AND resultado_em IS NOT NULL AND resultado_em >= $2`,
-		cpf, desde).Scan(&r.Elegivel, &r.StatusProposta, &r.Score, &r.Observacao, &registro, &em)
+		WHERE cpf = $1 AND resultado_em IS NOT NULL AND resultado_em >= $2 AND resposta_consulta IS NOT NULL`,
+		cpf, desde).Scan(&r.Elegivel, &r.StatusProposta, &r.Score, &r.Observacao, &registro, &g.Em, &consulta)
 	if err == pgx.ErrNoRows {
-		return ResultadoCPF{}, time.Time{}, false, nil
+		return Guardado{}, false, nil
 	}
 	if err != nil {
-		return ResultadoCPF{}, time.Time{}, false, err
+		return Guardado{}, false, err
 	}
-	r.Registro = registro
-	return r, em, true, nil
+	r.Registro, g.Consulta = registro, consulta
+	return g, true, nil
 }
 
 func (c *cachePostgres) SalvarConsulta(ctx context.Context, cpf, telefone, nome, nasc, mae string, resposta json.RawMessage) error {

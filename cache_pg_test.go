@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -37,14 +38,14 @@ func TestCachePostgres(t *testing.T) {
 	}
 
 	cpf := "52998224725"
-	if _, _, ok, err := c.BuscarResultado(ctx, cpf, time.Time{}); ok || err != nil {
+	if _, ok, err := c.BuscarResultado(ctx, cpf, time.Time{}); ok || err != nil {
 		t.Fatalf("CPF novo: ok=%v err=%v", ok, err)
 	}
 	if err := c.SalvarConsulta(ctx, cpf, "11987654321", "FULANO", "01/02/1990", "MARIA", []byte(consultaOK)); err != nil {
 		t.Fatalf("SalvarConsulta: %v", err)
 	}
 	// Só a consulta, sem resultado: ainda não há o que reaproveitar.
-	if _, _, ok, _ := c.BuscarResultado(ctx, cpf, time.Time{}); ok {
+	if _, ok, _ := c.BuscarResultado(ctx, cpf, time.Time{}); ok {
 		t.Fatal("achou resultado sem score guardado")
 	}
 	reg := []byte(regInsucesso)
@@ -54,19 +55,24 @@ func TestCachePostgres(t *testing.T) {
 	if err := c.SalvarResultado(ctx, cpf, ResultadoCPF{Elegivel: true, StatusProposta: "sucesso", Score: "90", Registro: reg}); err != nil {
 		t.Fatalf("SalvarResultado de novo (upsert): %v", err)
 	}
-	r, em, ok, err := c.BuscarResultado(ctx, cpf, time.Time{}) // "sempre": data zero
-	if err != nil || !ok || !r.Elegivel || r.Score != "90" || time.Since(em) > time.Minute {
-		t.Fatalf("BuscarResultado = %+v em %s ok=%v err=%v", r, em, ok, err)
+	g, ok, err := c.BuscarResultado(ctx, cpf, time.Time{}) // "sempre": data zero
+	r := g.Resultado
+	if err != nil || !ok || !r.Elegivel || r.Score != "90" || time.Since(g.Em) > time.Minute {
+		t.Fatalf("BuscarResultado = %+v em %s ok=%v err=%v", r, g.Em, ok, err)
+	}
+	var cons map[string]string
+	if json.Unmarshal(g.Consulta, &cons) != nil || cons["nome_mae"] != "MARIA DE TAL" {
+		t.Errorf("resposta da consulta não voltou: %s", g.Consulta)
 	}
 	if final, res := avaliaRegistro(r.Registro); !final || res.Observacao == "" {
 		t.Errorf("registro jsonb não voltou igual: %s", r.Registro)
 	}
-	if _, _, ok, _ := c.BuscarResultado(ctx, cpf, time.Now().Add(time.Hour)); ok {
+	if _, ok, _ := c.BuscarResultado(ctx, cpf, time.Now().Add(time.Hour)); ok {
 		t.Error("validade não foi respeitada")
 	}
 	// SalvarConsulta depois do resultado não apaga o resultado.
-	c.SalvarConsulta(ctx, cpf, "11999998888", "FULANO", "01/02/1990", "MARIA", []byte("não é json"))
-	if _, _, ok, _ := c.BuscarResultado(ctx, cpf, time.Time{}); !ok {
+	c.SalvarConsulta(ctx, cpf, "11999998888", "FULANO", "01/02/1990", "MARIA", []byte(consultaOK))
+	if _, ok, _ := c.BuscarResultado(ctx, cpf, time.Time{}); !ok {
 		t.Error("SalvarConsulta apagou o resultado")
 	}
 	if err := c.Registrar(ctx, cpf, "11987654321", "4521", "cache", "ELEGIVEL"); err != nil {

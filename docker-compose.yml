@@ -59,6 +59,9 @@ services:
       - PGPASSWORD=${DB_PASSWORD:-}
       - PGSSLMODE=disable
       - CACHE_VALIDADE=${CACHE_VALIDADE:-30d}
+      # Espera antes do callback de um resultado vindo do cache (o agente
+      # precisa terminar o turno antes).
+      - CACHE_ATRASO_CALLBACK=${CACHE_ATRASO_CALLBACK:-20s}
       # Retorno por callback_url (n8n/Chatwoot): token enviado no header
       # X-Callback-Token e, opcional, lista de hosts aceitos (separados por vírgula).
       - CALLBACK_TOKEN=${CALLBACK_TOKEN:-}
