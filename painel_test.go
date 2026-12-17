@@ -20,8 +20,8 @@ import (
 func TestPainelExigeLogin(t *testing.T) {
 	t.Setenv("WORKSPACES_FILE", filepath.Join(t.TempDir(), "workspaces.json"))
 	t.Setenv("MOCK_MODE", "true")
-	apiKey = "segredo"
-	defer func() { apiKey = "" }()
+	apiKey, painelUsuario, painelSenha = "chave-api", "victor", "segredo"
+	defer func() { apiKey, painelUsuario, painelSenha = "", "", "" }()
 	mux := montaRotas()
 
 	pede := func(metodo, alvo, corpo string, cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -50,15 +50,28 @@ func TestPainelExigeLogin(t *testing.T) {
 		t.Errorf("/health = %d, quer 200 sem login", rec.Code)
 	}
 
-	// Chave errada não entra.
-	if rec := pede("POST", "/login", url.Values{"chave": {"errada"}}.Encode(), nil); rec.Code != http.StatusUnauthorized || len(rec.Result().Cookies()) != 0 {
-		t.Errorf("login com chave errada = %d", rec.Code)
+	// Usuário ou senha errados não entram; a API_KEY não serve de senha.
+	for _, f := range []url.Values{
+		{"usuario": {"victor"}, "senha": {"errada"}},
+		{"usuario": {"outro"}, "senha": {"segredo"}},
+		{"usuario": {"victor"}, "senha": {"chave-api"}},
+	} {
+		if rec := pede("POST", "/login", f.Encode(), nil); rec.Code != http.StatusUnauthorized || len(rec.Result().Cookies()) != 0 {
+			t.Errorf("login %v = %d", f, rec.Code)
+		}
 	}
 
-	// Chave certa gera o cookie, que libera tudo.
-	rec := pede("POST", "/login", url.Values{"chave": {"segredo"}}.Encode(), nil)
+	// O header X-API-Key continua valendo para chamadas de sistema.
+	r := httptest.NewRequest("GET", "/api/acompanhamentos", nil)
+	r.Header.Set("X-API-Key", "chave-api")
+	if rec := httptest.NewRecorder(); func() int { mux.ServeHTTP(rec, r); return rec.Code }() != 200 {
+		t.Errorf("X-API-Key no painel não liberou")
+	}
+
+	// Usuário e senha certos geram o cookie, que libera tudo.
+	rec := pede("POST", "/login", url.Values{"usuario": {"victor"}, "senha": {"segredo"}}.Encode(), nil)
 	cookies := rec.Result().Cookies()
-	if rec.Code != http.StatusSeeOther || len(cookies) != 1 || cookies[0].Value == "segredo" || !cookies[0].HttpOnly {
+	if rec.Code != http.StatusSeeOther || len(cookies) != 1 || strings.Contains(cookies[0].Value, "segredo") || !cookies[0].HttpOnly {
 		t.Fatalf("login = %d, cookies = %+v", rec.Code, cookies)
 	}
 	if rec := pede("GET", "/", "", cookies[0]); rec.Code != 200 || !strings.Contains(rec.Body.String(), "/painel/cpf.js") {
@@ -127,5 +140,19 @@ func TestInjetorElevenLabsAchaODono(t *testing.T) {
 	}
 	if _, err := injetar(context.Background(), "", "conv_nenhum", "x"); err == nil {
 		t.Errorf("conversa desconhecida não deu erro")
+	}
+}
+
+func TestPainelFechadoSemUsuarioESenha(t *testing.T) {
+	t.Setenv("WORKSPACES_FILE", filepath.Join(t.TempDir(), "workspaces.json"))
+	apiKey, painelUsuario, painelSenha = "chave-api", "", ""
+	defer func() { apiKey = "" }()
+	mux := montaRotas()
+	r := httptest.NewRequest("GET", "/api/workspaces", nil)
+	r.Header.Set("X-API-Key", "chave-api")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, r)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("painel sem PAINEL_USUARIO/PAINEL_SENHA = %d, quer 503", rec.Code)
 	}
 }

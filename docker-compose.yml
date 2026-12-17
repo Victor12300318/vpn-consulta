@@ -23,9 +23,12 @@ services:
       # Quem aparece como responsável pelo envio no sistema.
       - COLABORADOR=${COLABORADOR:-Mariana}
       - SUPERVISAO=${SUPERVISAO:-Idalina}
-      # Se definida, /consultar e /resultado exigem o header X-API-Key, e ela é
-      # a senha do painel. Sem ela o painel (monitor da ElevenLabs) fica fechado.
+      # Se definida, /consultar e /resultado exigem o header X-API-Key
+      # (é a chave que o agente da ElevenLabs usa no webhook).
       - API_KEY=${API_KEY:-}
+      # Login da tela do painel. Sem os dois o painel fica fechado.
+      - PAINEL_USUARIO=${PAINEL_USUARIO:-}
+      - PAINEL_SENHA=${PAINEL_SENHA:-}
       # ElevenLabs sai direto pela internet, não pela VPN.
       - NO_PROXY=api.elevenlabs.io,.elevenlabs.io
       # Workspaces da ElevenLabs conectados pelo painel (guardam as chaves).

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -29,29 +30,47 @@ var webFS embed.FS
 
 const cookieSessao = "painel_sessao"
 
-// tokenSessao é o valor do cookie de login: derivado da API_KEY, nunca ela mesma.
+// Login do painel (env PAINEL_USUARIO e PAINEL_SENHA). Sem os dois o painel fica fechado.
+var (
+	painelUsuario = os.Getenv("PAINEL_USUARIO")
+	painelSenha   = os.Getenv("PAINEL_SENHA")
+)
+
+func painelConfigurado() bool { return painelUsuario != "" && painelSenha != "" }
+
+// tokenSessao é o valor do cookie de login: derivado do usuário e da senha,
+// nunca eles mesmos. Trocar a senha derruba as sessões abertas.
 func tokenSessao() string {
-	h := sha256.Sum256([]byte("painel-consultar-cpf:" + apiKey))
+	h := sha256.Sum256([]byte("painel-consultar-cpf:" + painelUsuario + "\x00" + painelSenha))
 	return hex.EncodeToString(h[:])
 }
 
 // sessaoValida diz se a requisição tem o cookie de login do painel.
 func sessaoValida(r *http.Request) bool {
+	if !painelConfigurado() {
+		return false
+	}
 	c, err := r.Cookie(cookieSessao)
 	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(tokenSessao())) == 1
 }
 
+// iguais compara em tempo constante, sem revelar pelo tempo onde a diferença está.
+func iguais(a, b string) bool {
+	ha, hb := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(ha[:], hb[:]) == 1
+}
+
 // protegido libera o painel, a API do monitor e os WebSockets só com login
-// (ou header X-API-Key). O painel controla chamadas reais, então sem API_KEY
-// definida ele fica fechado.
+// (ou header X-API-Key, quando API_KEY está definida). O painel controla
+// chamadas reais, então sem PAINEL_USUARIO e PAINEL_SENHA ele fica fechado.
 func protegido(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if apiKey == "" {
-			writeError(w, http.StatusServiceUnavailable, "defina a variável API_KEY para usar o painel")
+		if !painelConfigurado() {
+			writeError(w, http.StatusServiceUnavailable, "defina PAINEL_USUARIO e PAINEL_SENHA para usar o painel")
 			return
 		}
 		if sessaoValida(r) ||
-			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) == 1 {
+			(apiKey != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) == 1) {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -81,21 +100,24 @@ var paginaLogin = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 <form method="post" action="/login">
  <h1>Console Real-Time</h1>
  <p>Consulta de CPF com retorno na conversa da ElevenLabs.</p>
- <label for="chave">Chave de acesso (API_KEY)</label>
- <input id="chave" name="chave" type="password" autocomplete="current-password" autofocus required>
+ <label for="usuario">Usuário</label>
+ <input id="usuario" name="usuario" autocomplete="username" autofocus required>
+ <label for="senha" style="margin-top:12px">Senha</label>
+ <input id="senha" name="senha" type="password" autocomplete="current-password" required>
  {{if .}}<p class="erro">{{.}}</p>{{end}}
  <button type="submit">Entrar</button>
 </form></body></html>`))
 
 func loginHandler(w http.ResponseWriter, r *http.Request) {
 	erro := ""
-	if apiKey == "" {
-		erro = "Defina a variável API_KEY no servidor para usar o painel."
+	if !painelConfigurado() {
+		erro = "Defina PAINEL_USUARIO e PAINEL_SENHA no .env do servidor para usar o painel."
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}
-	if r.Method == http.MethodPost && apiKey != "" {
-		chave := r.FormValue("chave")
-		if subtle.ConstantTimeCompare([]byte(chave), []byte(apiKey)) == 1 {
+	if r.Method == http.MethodPost && painelConfigurado() {
+		okUsuario := iguais(r.FormValue("usuario"), painelUsuario)
+		okSenha := iguais(r.FormValue("senha"), painelSenha) // sempre compara os dois
+		if okUsuario && okSenha {
 			http.SetCookie(w, &http.Cookie{
 				Name: cookieSessao, Value: tokenSessao(), Path: "/",
 				MaxAge: 12 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode,
@@ -104,7 +126,8 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		erro = "Chave incorreta."
+		erro = "Usuário ou senha incorretos."
+		time.Sleep(time.Second) // freia tentativas em sequência
 		w.WriteHeader(http.StatusUnauthorized)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
