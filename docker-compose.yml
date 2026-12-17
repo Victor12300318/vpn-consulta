@@ -52,7 +52,10 @@ services:
       - RESULTADO_PRAZO=${RESULTADO_PRAZO:-20m}
       # Cache das consultas: resultado guardado é reaproveitado por CACHE_VALIDADE
       # ("sempre", ou um prazo como 30d ou 12h).
-      # Conexão por variáveis separadas: a senha pode ter @, : ou /.
+      # Opcional: URL de um PostgreSQL que já existe (ex.: o do Easypanel).
+      # Quando definida, vale no lugar do consulta-db abaixo.
+      - DATABASE_URL=${DATABASE_URL:-}
+      # Conexão com o consulta-db por variáveis separadas: a senha pode ter @, : ou /.
       - PGHOST=consulta-db
       - PGDATABASE=consultas
       - PGUSER=consultas
