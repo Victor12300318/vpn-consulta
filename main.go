@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -58,13 +59,10 @@ func main() {
 		log.Print("aviso: API_KEY não definida, o endpoint está aberto a qualquer chamador")
 	}
 
-	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
-		if c := conectaCache(dsn); c != nil {
-			cache = c
-			log.Printf("cache de consultas no PostgreSQL ativo (validade: %s)", textoValidade())
-		}
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" || os.Getenv("PGHOST") != "" {
+		conectaCacheAoFundo(dsn)
 	} else {
-		log.Print("aviso: DATABASE_URL não definida, consultas não são guardadas nem reaproveitadas")
+		log.Print("aviso: sem DATABASE_URL nem PGHOST, consultas não são guardadas nem reaproveitadas")
 	}
 
 	mux := montaRotas()
@@ -102,24 +100,27 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 
 	var cpf, telefone string
 	var d Destinos
+	var forcar bool // ignora o resultado guardado e consulta o sistema de novo
 
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
 		cpf, telefone = q.Get("cpf"), q.Get("telefone")
 		d = Destinos{q.Get("conversation_id"), q.Get("workspace_id"), q.Get("account_id"), q.Get("callback_url")}
+		forcar, _ = strconv.ParseBool(q.Get("forcar"))
 	case http.MethodPost:
 		var body struct {
 			CPF      string `json:"cpf"`
 			Telefone string `json:"telefone"`
 			Destinos
+			Forcar bool `json:"forcar"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "corpo JSON inválido, esperado {\"cpf\": \"...\", \"telefone\": \"...\"}")
 			return
 		}
 		cpf, telefone = body.CPF, body.Telefone
-		d = body.Destinos
+		d, forcar = body.Destinos, body.Forcar
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		writeError(w, http.StatusMethodNotAllowed, "use GET ou POST")
@@ -166,9 +167,9 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 0) Resultado já guardado e ainda válido: responde sem consultar nem
 	// reenviar ao sistema, e entrega aos destinos como se tivesse acabado de sair.
-	if cache != nil {
+	if c := cacheAtual(); c != nil && !forcar {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		res, em, ok, err := cache.BuscarResultado(ctx, cpf, limiteCache())
+		res, em, ok, err := c.BuscarResultado(ctx, cpf, limiteCache())
 		cancel()
 		if err != nil {
 			log.Printf("cpf=%s cache indisponível, seguindo para o sistema: %v", cpf, err)
@@ -223,8 +224,10 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Com destino para o resultado, cada desfecho vira um acompanhamento visível
 	// no painel; um erro já sai como status ERRO no callback, se houver.
+	// Com o cache ativo o resultado é acompanhado mesmo sem destino, só para guardá-lo.
+	rastrear := d.algum() || cacheAtual() != nil
 	acompanhamento := func(etapa, texto string) string {
-		if !d.algum() {
+		if !rastrear {
 			return ""
 		}
 		id := orq.criar(cpf, telefone, d, etapa, texto)
@@ -260,7 +263,7 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	// Registros que o CPF já tem: o resultado desta consulta será um registro novo.
 	var antes []json.RawMessage
 	erroAntes := ""
-	if d.algum() {
+	if rastrear {
 		if antes, err = orq.buscar(r.Context(), cpf); err != nil {
 			erroAntes = "cadastro enviado, mas não foi possível ler os resultados antes do envio (" + err.Error() + "); acompanhamento não iniciado"
 		}

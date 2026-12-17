@@ -7,6 +7,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,8 +28,26 @@ type Cache interface {
 	Registrar(ctx context.Context, cpf, telefone, conversationID, origem, desfecho string) error
 }
 
-// cache é nil quando DATABASE_URL não está definida: tudo segue como antes.
-var cache Cache
+// O cache fica vazio (nil) sem banco configurado ou enquanto a conexão não
+// sai: aí tudo segue direto no sistema, como antes.
+var cacheAtivo atomic.Pointer[cacheCaixa]
+
+type cacheCaixa struct{ Cache }
+
+func cacheAtual() Cache {
+	if c := cacheAtivo.Load(); c != nil {
+		return c.Cache
+	}
+	return nil
+}
+
+func definirCache(c Cache) {
+	if c == nil {
+		cacheAtivo.Store(nil)
+		return
+	}
+	cacheAtivo.Store(&cacheCaixa{c})
+}
 
 // validadeCache é por quanto tempo um resultado guardado é reaproveitado.
 // CACHE_VALIDADE: "30d" (padrão), "12h", "90m"... ou "sempre".
@@ -51,23 +70,28 @@ func lerValidade(v string) time.Duration {
 	return 30 * 24 * time.Hour
 }
 
-// conectaCache insiste por até um minuto, porque o PostgreSQL do compose pode
-// subir depois deste serviço. Se não conseguir, a consulta segue funcionando
-// sem cache (direto no sistema) e o erro fica no log.
-func conectaCache(dsn string) Cache {
-	var err error
-	for tentativa := 1; tentativa <= 30; tentativa++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		var c *cachePostgres
-		c, err = abrirCachePostgres(ctx, dsn)
-		cancel()
-		if err == nil {
-			return c
+// conectaCacheAoFundo tenta o PostgreSQL em segundo plano até conseguir: o
+// banco do compose pode subir depois deste serviço. Até lá as consultas vão
+// direto ao sistema. dsn vazio usa PGHOST, PGUSER, PGPASSWORD, PGDATABASE.
+func conectaCacheAoFundo(dsn string) {
+	go func() {
+		espera := 2 * time.Second
+		for tentativa := 1; ; tentativa++ {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			c, err := abrirCachePostgres(ctx, dsn)
+			cancel()
+			if err == nil {
+				definirCache(c)
+				log.Printf("cache de consultas no PostgreSQL ativo (validade: %s)", textoValidade())
+				return
+			}
+			if tentativa == 1 || tentativa%10 == 0 {
+				log.Printf("ERRO: PostgreSQL indisponível, consultas seguem sem cache (tentativa %d): %v", tentativa, err)
+			}
+			time.Sleep(espera)
+			espera = min(espera*2, time.Minute)
 		}
-		time.Sleep(2 * time.Second)
-	}
-	log.Printf("ERRO: sem PostgreSQL (DATABASE_URL), seguindo SEM cache: %v", err)
-	return nil
+	}()
 }
 
 func textoValidade() string {
@@ -192,12 +216,13 @@ func jsonOuNulo(b []byte) any {
 // guardar chama fn no cache, se houver, sem deixar uma falha do banco
 // atrapalhar a consulta: o erro só vai para o log.
 func guardar(oque string, fn func(ctx context.Context, c Cache) error) {
-	if cache == nil {
+	c := cacheAtual()
+	if c == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := fn(ctx, cache); err != nil {
+	if err := fn(ctx, c); err != nil {
 		log.Printf("cache: falha ao %s: %v", oque, err)
 	}
 }

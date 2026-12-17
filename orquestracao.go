@@ -240,7 +240,9 @@ func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 				continue // ainda é o resultado de antes do envio
 			}
 			texto := textoContexto(res)
-			guardar("salvar o resultado", func(ctx context.Context, c Cache) error { return c.SalvarResultado(ctx, cpf, res) })
+			if guardavel(res) {
+				guardar("salvar o resultado", func(ctx context.Context, c Cache) error { return c.SalvarResultado(ctx, cpf, res) })
+			}
 			o.atualizar(id, "resultado obtido: "+rotulo(res.Elegivel), func(a *Acompanhamento) {
 				a.Resultado = &res
 				a.Contexto = texto
@@ -425,6 +427,20 @@ func impressao(raw json.RawMessage) string {
 	delete(campos, "TEMPO EM PROCESSAMENTO")
 	b, _ := json.Marshal(campos) // chaves em ordem: mesma impressão para o mesmo conteúdo
 	return string(b)
+}
+
+// guardavel diz se o resultado pode ser reaproveitado: só "sucesso" e
+// "insucesso" com motivo de negócio. Falhas técnicas do robô (campo
+// obrigatório, CPF inválido no sistema) e status N/A são consultados de novo.
+func guardavel(r ResultadoCPF) bool {
+	switch strings.ToLower(r.StatusProposta) {
+	case "sucesso":
+		return true
+	case "insucesso":
+		o := strings.ToLower(r.Observacao)
+		return !strings.Contains(o, "campo obrigatório") && !strings.Contains(o, "cpf/cnpj inválido")
+	}
+	return false
 }
 
 // statusDe é o status sem acento usado nas respostas JSON e no callback.

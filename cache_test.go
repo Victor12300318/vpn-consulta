@@ -56,8 +56,8 @@ func (c *cacheFalso) Registrar(_ context.Context, cpf, _, _, origem, desfecho st
 func usaCache(t *testing.T) *cacheFalso {
 	t.Helper()
 	c := novoCacheFalso()
-	cache = c
-	t.Cleanup(func() { cache = nil })
+	definirCache(c)
+	t.Cleanup(func() { definirCache(nil) })
 	return c
 }
 
@@ -130,6 +130,48 @@ func TestCacheVencido(t *testing.T) {
 	_, out := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321"}`)
 	if out["origem"] != "sistema" || !sis.enviado {
 		t.Fatalf("usou resultado vencido: %v", out)
+	}
+	// Mesmo sem destino, com cache ativo o resultado é acompanhado e guardado.
+	acp, _ := out["acompanhamento"].(map[string]any)
+	if acp == nil {
+		t.Fatal("sem acompanhamento com o cache ativo")
+	}
+	esperaEtapa(t, acp["id"].(string), EtapaConcluido)
+	esperaAte(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.resultados["52998224725"].Score == "80"
+	})
+}
+
+func TestForcarIgnoraCache(t *testing.T) {
+	c := usaCache(t)
+	preparaOrquestrador(t, 0)
+	c.resultados["52998224725"] = ResultadoCPF{Elegivel: true, Score: "90"}
+	c.em["52998224725"] = time.Now()
+	sis := &sistemaComResultados{antes: []string{}, depois: [][]string{{regAntigo}}}
+	_, out := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","forcar":true}`)
+	if out["origem"] != "sistema" || !sis.enviado {
+		t.Fatalf("forcar não ignorou o cache: %v", out)
+	}
+	esperaEtapa(t, out["acompanhamento"].(map[string]any)["id"].(string), EtapaConcluido)
+}
+
+func TestGuardavel(t *testing.T) {
+	casos := []struct {
+		r    ResultadoCPF
+		quer bool
+	}{
+		{ResultadoCPF{StatusProposta: "sucesso"}, true},
+		{ResultadoCPF{StatusProposta: "insucesso", Observacao: "Perfil Pré-Pago. Cliente com Restrição noMercado."}, true},
+		{ResultadoCPF{StatusProposta: "insucesso", Observacao: "'TIM Vendas 2.0 Street Address' é um campo obrigatório. Informe um valor"}, false},
+		{ResultadoCPF{StatusProposta: "insucesso", Observacao: "CPF/CNPJ inválido. Verifique o número informado"}, false},
+		{ResultadoCPF{StatusProposta: ""}, false},
+	}
+	for _, c := range casos {
+		if guardavel(c.r) != c.quer {
+			t.Errorf("guardavel(%q, %q) = %v", c.r.StatusProposta, c.r.Observacao, !c.quer)
+		}
 	}
 }
 

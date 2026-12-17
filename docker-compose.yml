@@ -17,7 +17,8 @@ services:
     environment:
       - POSTGRES_DB=consultas
       - POSTGRES_USER=consultas
-      - POSTGRES_PASSWORD=${DB_PASSWORD:?defina DB_PASSWORD}
+      # Sem DB_PASSWORD o banco não sobe e a consulta segue sem cache.
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-}
     volumes:
       - consulta-db-data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -51,7 +52,12 @@ services:
       - RESULTADO_PRAZO=${RESULTADO_PRAZO:-20m}
       # Cache das consultas: resultado guardado é reaproveitado por CACHE_VALIDADE
       # (ex.: 30d, 12h ou "sempre").
-      - DATABASE_URL=postgres://consultas:${DB_PASSWORD}@consulta-db:5432/consultas?sslmode=disable
+      # Conexão por variáveis separadas: a senha pode ter @, : ou /.
+      - PGHOST=consulta-db
+      - PGDATABASE=consultas
+      - PGUSER=consultas
+      - PGPASSWORD=${DB_PASSWORD:-}
+      - PGSSLMODE=disable
       - CACHE_VALIDADE=${CACHE_VALIDADE:-30d}
       # Retorno por callback_url (n8n/Chatwoot): token enviado no header
       # X-Callback-Token e, opcional, lista de hosts aceitos (separados por vírgula).
