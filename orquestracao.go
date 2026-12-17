@@ -240,6 +240,7 @@ func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 				continue // ainda é o resultado de antes do envio
 			}
 			texto := textoContexto(res)
+			guardar("salvar o resultado", func(ctx context.Context, c Cache) error { return c.SalvarResultado(ctx, cpf, res) })
 			o.atualizar(id, "resultado obtido: "+rotulo(res.Elegivel), func(a *Acompanhamento) {
 				a.Resultado = &res
 				a.Contexto = texto
@@ -359,7 +360,7 @@ func payloadCallback(a Acompanhamento) PayloadCallback {
 		CPF:      a.CPF, AcompanhamentoID: a.ID,
 	}
 	if r := a.Resultado; r != nil {
-		p.Status = map[bool]string{true: "ELEGIVEL", false: "INELEGIVEL"}[r.Elegivel]
+		p.Status = statusDe(r.Elegivel)
 		p.Score, p.Motivo, p.Mensagem = r.Score, r.Observacao, a.Contexto
 	}
 	return p
@@ -424,6 +425,14 @@ func impressao(raw json.RawMessage) string {
 	delete(campos, "TEMPO EM PROCESSAMENTO")
 	b, _ := json.Marshal(campos) // chaves em ordem: mesma impressão para o mesmo conteúdo
 	return string(b)
+}
+
+// statusDe é o status sem acento usado nas respostas JSON e no callback.
+func statusDe(elegivel bool) string {
+	if elegivel {
+		return "ELEGIVEL"
+	}
+	return "INELEGIVEL"
 }
 
 func rotulo(elegivel bool) string {

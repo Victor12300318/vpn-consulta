@@ -1,0 +1,146 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+)
+
+// cacheFalso guarda em memória, com a mesma regra de validade do PostgreSQL.
+type cacheFalso struct {
+	mu         sync.Mutex
+	resultados map[string]ResultadoCPF
+	em         map[string]time.Time
+	consultas  map[string]string // cpf -> nome
+	log        []string
+}
+
+func novoCacheFalso() *cacheFalso {
+	return &cacheFalso{resultados: map[string]ResultadoCPF{}, em: map[string]time.Time{}, consultas: map[string]string{}}
+}
+
+func (c *cacheFalso) BuscarResultado(_ context.Context, cpf string, desde time.Time) (ResultadoCPF, time.Time, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.resultados[cpf]
+	if !ok || c.em[cpf].Before(desde) {
+		return ResultadoCPF{}, time.Time{}, false, nil
+	}
+	return r, c.em[cpf], true, nil
+}
+
+func (c *cacheFalso) SalvarConsulta(_ context.Context, cpf, _, nome, _, _ string, _ json.RawMessage) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.consultas[cpf] = nome
+	return nil
+}
+
+func (c *cacheFalso) SalvarResultado(_ context.Context, cpf string, r ResultadoCPF) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.resultados[cpf], c.em[cpf] = r, time.Now()
+	return nil
+}
+
+func (c *cacheFalso) Registrar(_ context.Context, cpf, _, _, origem, desfecho string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.log = append(c.log, cpf+" "+origem+" "+desfecho)
+	return nil
+}
+
+func usaCache(t *testing.T) *cacheFalso {
+	t.Helper()
+	c := novoCacheFalso()
+	cache = c
+	t.Cleanup(func() { cache = nil })
+	return c
+}
+
+func esperaAte(t *testing.T, cond func() bool) {
+	t.Helper()
+	for fim := time.Now().Add(3 * time.Second); time.Now().Before(fim); time.Sleep(5 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatal("condição não atingida")
+}
+
+// Primeira consulta vai ao sistema e guarda dados e resultado; a segunda, do
+// mesmo CPF, sai do banco sem tocar no sistema e ainda dispara o callback.
+func TestCacheGuardaEReaproveita(t *testing.T) {
+	c := usaCache(t)
+	preparaOrquestrador(t, 0)
+	url, recebidos, _ := webhookFalso(t)
+
+	sis := &sistemaComResultados{antes: []string{}, depois: [][]string{{regProcessando}, {regInsucesso}}}
+	_, out := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"10","callback_url":"`+url+`"}`)
+	if out["origem"] != "sistema" || !sis.enviado {
+		t.Fatalf("primeira consulta: %v", out)
+	}
+	if p := recebe(t, recebidos); p.Status != "INELEGIVEL" {
+		t.Fatalf("primeiro callback = %+v", p)
+	}
+	esperaAte(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, ok := c.resultados["52998224725"]
+		return ok && c.consultas["52998224725"] == "FULANO DE TAL"
+	})
+
+	sis2 := &sistemaComResultados{}
+	code, out := consultaComConversa(t, sis2, `{"cpf":"529.982.247-25","telefone":"11999998888","conversation_id":"11","account_id":"3","callback_url":"`+url+`"}`)
+	if code != http.StatusOK || out["origem"] != "cache" || out["enviado"] != false {
+		t.Fatalf("segunda consulta: status %d, %v", code, out)
+	}
+	if sis2.enviado || sis2.leituras != 0 {
+		t.Errorf("o sistema foi chamado apesar do cache")
+	}
+	res, _ := out["resultado"].(map[string]any)
+	if res["status"] != "INELEGIVEL" || res["motivo"] != "Perfil Pré-Pago. Cliente com pendência financeira na TIM" {
+		t.Errorf("resultado na resposta = %v", res)
+	}
+	p := recebe(t, recebidos)
+	if p.Status != "INELEGIVEL" || p.ConversationID != "11" || p.AccountID != "3" {
+		t.Errorf("callback do cache = %+v", p)
+	}
+	esperaAte(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.log) == 2 && c.log[1] == "52998224725 cache INELEGIVEL"
+	})
+	if c.log[0] != "52998224725 sistema enviado" {
+		t.Errorf("log = %v", c.log)
+	}
+}
+
+// Resultado mais antigo que a validade não é usado: a consulta vai ao sistema.
+func TestCacheVencido(t *testing.T) {
+	c := usaCache(t)
+	preparaOrquestrador(t, 0)
+	c.resultados["52998224725"] = ResultadoCPF{Elegivel: true, Score: "90"}
+	c.em["52998224725"] = time.Now().Add(-validadeCache - time.Hour)
+
+	sis := &sistemaComResultados{antes: []string{}, depois: [][]string{{regAntigo}}}
+	_, out := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321"}`)
+	if out["origem"] != "sistema" || !sis.enviado {
+		t.Fatalf("usou resultado vencido: %v", out)
+	}
+}
+
+func TestLerValidade(t *testing.T) {
+	casos := map[string]time.Duration{
+		"30d": 30 * 24 * time.Hour, "7d": 7 * 24 * time.Hour, "12h": 12 * time.Hour,
+		"sempre": 0, "0": 0, "lixo": 30 * 24 * time.Hour, "-3d": 30 * 24 * time.Hour,
+	}
+	for v, quer := range casos {
+		if got := lerValidade(v); got != quer {
+			t.Errorf("lerValidade(%q) = %s, quer %s", v, got, quer)
+		}
+	}
+}

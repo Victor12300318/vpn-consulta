@@ -58,6 +58,15 @@ func main() {
 		log.Print("aviso: API_KEY não definida, o endpoint está aberto a qualquer chamador")
 	}
 
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		if c := conectaCache(dsn); c != nil {
+			cache = c
+			log.Printf("cache de consultas no PostgreSQL ativo (validade: %s)", textoValidade())
+		}
+	} else {
+		log.Print("aviso: DATABASE_URL não definida, consultas não são guardadas nem reaproveitadas")
+	}
+
 	mux := montaRotas()
 
 	log.Printf("escutando em %s -> %s", listenAddr, upstreamURL)
@@ -146,6 +155,45 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Cada chamada fica anotada no banco (consultas_cpf_log), sem atrasar a resposta.
+	origem, desfecho := "sistema", "falha_na_consulta"
+	defer func() {
+		o, f := origem, desfecho
+		go guardar("registrar a consulta", func(ctx context.Context, c Cache) error {
+			return c.Registrar(ctx, cpf, telefone, d.ConversationID, o, f)
+		})
+	}()
+
+	// 0) Resultado já guardado e ainda válido: responde sem consultar nem
+	// reenviar ao sistema, e entrega aos destinos como se tivesse acabado de sair.
+	if cache != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		res, em, ok, err := cache.BuscarResultado(ctx, cpf, limiteCache())
+		cancel()
+		if err != nil {
+			log.Printf("cpf=%s cache indisponível, seguindo para o sistema: %v", cpf, err)
+		} else if ok {
+			origem, desfecho = "cache", statusDe(res.Elegivel)
+			saida := map[string]any{
+				"cpf": cpf, "telefone": telefone, "enviado": false, "origem": "cache",
+				"resultado": map[string]any{
+					"status": statusDe(res.Elegivel), "elegivel": res.Elegivel, "score": res.Score,
+					"motivo": res.Observacao, "mensagem": textoContexto(res), "obtido_em": em,
+				},
+			}
+			if d.algum() {
+				id := orq.criar(cpf, telefone, d, EtapaInjetando, "resultado reaproveitado do banco, obtido em "+em.Local().Format("02/01/2006 15:04"))
+				texto := textoContexto(res)
+				orq.atualizar(id, "", func(a *Acompanhamento) { a.Resultado = &res; a.Contexto = texto })
+				go orq.EnviarContexto(id)
+				saida["acompanhamento"] = map[string]any{"id": id, "conversation_id": d.ConversationID, "etapa": EtapaInjetando, "callback": d.CallbackURL != ""}
+			}
+			log.Printf("cpf=%s resultado do cache (%s, obtido em %s)", cpf, statusDe(res.Elegivel), em.Format(time.RFC3339))
+			writeJSON(w, http.StatusOK, saida)
+			return
+		}
+	}
+
 	// 1) Consulta os dados do CPF.
 	req, err := novaReqUpstream(r.Context(), http.MethodGet, "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode(), nil)
 	if err != nil {
@@ -169,6 +217,7 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		"cpf":      cpf,
 		"telefone": telefone,
 		"enviado":  false,
+		"origem":   "sistema",
 		"consulta": map[string]any{"status": statusConsulta, "resposta": corpoComoJSON(corpoConsulta)},
 	}
 
@@ -197,10 +246,16 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	if statusConsulta != http.StatusOK || ilegivel || nome == "" || nasc == "" || mae == "" {
 		log.Printf("cpf=%s consulta status=%d sem dados completos, nada enviado", cpf, statusConsulta)
 		saida["erro"] = "a consulta não retornou nome, data de nascimento e nome da mãe; nada foi enviado"
+		desfecho = "consulta_incompleta"
 		acompanhamento(EtapaErro, saida["erro"].(string))
 		writeJSON(w, http.StatusUnprocessableEntity, saida)
 		return
 	}
+
+	desfecho = "falha_no_envio"
+	go guardar("salvar a consulta", func(ctx context.Context, c Cache) error {
+		return c.SalvarConsulta(ctx, cpf, telefone, nome, nasc, mae, corpoConsulta)
+	})
 
 	// Registros que o CPF já tem: o resultado desta consulta será um registro novo.
 	var antes []json.RawMessage
@@ -253,6 +308,7 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	saida["enviado"] = true
+	desfecho = "enviado"
 	if erroAntes != "" {
 		acompanhamento(EtapaErro, erroAntes)
 	} else if id := acompanhamento(EtapaAguardando, "cadastro enviado; aguardando o resultado do sistema"); id != "" {
