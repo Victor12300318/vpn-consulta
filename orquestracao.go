@@ -162,14 +162,18 @@ func (o *Orquestrador) Listar() []Acompanhamento {
 	return out
 }
 
-// Acompanhar espera o registro novo do CPF ficar finalizado e envia o
-// resultado à conversa. antes são os registros do CPF lidos antes do envio do
-// cadastro: nenhum deles pode ser tomado como o resultado desta consulta.
+// Acompanhar espera o resultado desta consulta e o envia à conversa.
+//
+// antes são os registros do CPF lidos antes do envio do cadastro. O sistema
+// guarda uma linha por CPF e, num reenvio, atualiza essa linha: o resultado é
+// um registro finalizado diferente de todos os de antes, ou qualquer registro
+// finalizado depois de o CPF ter aparecido "processando".
 func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 	vistos := make(map[string]bool, len(antes))
 	for _, r := range antes {
-		vistos[string(r)] = true
+		vistos[impressao(r)] = true
 	}
+	viuProcessando := false
 
 	ctx, cancel := context.WithTimeout(context.Background(), o.prazo)
 	defer cancel()
@@ -198,22 +202,18 @@ func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 		}
 		ultimoErro = ""
 
-		// O registro desta consulta é um que não existia antes; enquanto a
-		// contagem não crescer, qualquer diferença é um registro antigo alterado.
-		if len(regs) <= len(antes) {
-			continue
-		}
-		for i := len(regs) - 1; i >= 0; i-- { // o sistema acrescenta no fim
-			if vistos[string(regs[i])] {
-				continue
-			}
+		for i := len(regs) - 1; i >= 0; i-- {
 			final, res := avaliaRegistro(regs[i])
 			if !final {
+				viuProcessando = true
 				if !avisouProcessando {
 					avisouProcessando = true
 					o.atualizar(id, "o sistema está processando o CPF", nil)
 				}
-				break
+				break // o registro mais recente ainda não terminou
+			}
+			if vistos[impressao(regs[i])] && !viuProcessando {
+				continue // ainda é o resultado de antes do envio
 			}
 			texto := textoContexto(res)
 			o.atualizar(id, "resultado obtido: "+rotulo(res.Elegivel), func(a *Acompanhamento) {
@@ -264,6 +264,18 @@ func (o *Orquestrador) EnviarContexto(id string) error {
 	}
 	o.atualizar(id, "", func(a *Acompanhamento) { a.Etapa = EtapaFalhaInjecao; a.Erro = err.Error() })
 	return err
+}
+
+// impressao identifica o conteúdo de um registro sem "TEMPO EM PROCESSAMENTO",
+// que o sistema recalcula a cada leitura enquanto o CPF está processando.
+func impressao(raw json.RawMessage) string {
+	var campos map[string]any
+	if json.Unmarshal(raw, &campos) != nil {
+		return string(raw)
+	}
+	delete(campos, "TEMPO EM PROCESSAMENTO")
+	b, _ := json.Marshal(campos) // chaves em ordem: mesma impressão para o mesmo conteúdo
+	return string(b)
 }
 
 func rotulo(elegivel bool) string {

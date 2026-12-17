@@ -248,3 +248,51 @@ func TestSemResultadoNoPrazo(t *testing.T) {
 		t.Errorf("injetou sem resultado: %d", len(*injecoes))
 	}
 }
+
+// O sistema real guarda uma linha por CPF: num reenvio, a mesma linha passa a
+// "processando" e volta finalizada, às vezes com o mesmo resultado de antes.
+func TestCPFRepetidoAtualizaAMesmaLinha(t *testing.T) {
+	regInsucessoAntigo := strings.Replace(regInsucesso, `"STATUS RPA"`, `"TEMPO EM PROCESSAMENTO":"Finalizado (s/duracao)","STATUS RPA"`, 1)
+	casos := []struct {
+		nome   string
+		antes  string
+		depois [][]string
+		quer   string // trecho do contexto injetado
+	}{
+		{"resultado muda", regAntigo, [][]string{{regAntigo}, {regAntigo}, {regInsucesso}}, "INELEGÍVEL"},
+		{"mesmo resultado depois de processar", regInsucessoAntigo,
+			[][]string{{regInsucessoAntigo}, {regInsucessoAntigo}, {regProcessando}, {strings.Replace(regProcessando, `"N/A","OBS`, `"N/A","TEMPO EM PROCESSAMENTO":"00:00:09","OBS`, 1)}, {regInsucessoAntigo}},
+			"INELEGÍVEL"},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			injecoes, mu := preparaOrquestrador(t, 0)
+			sis := &sistemaComResultados{antes: []string{c.antes}, depois: c.depois}
+			_, out := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"conv_01abcdef"}`)
+			id := out["acompanhamento"].(map[string]any)["id"].(string)
+			esperaEtapa(t, id, EtapaConcluido)
+			mu.Lock()
+			defer mu.Unlock()
+			sis.mu.Lock()
+			defer sis.mu.Unlock()
+			if len(*injecoes) != 1 || !strings.Contains((*injecoes)[0].texto, c.quer) {
+				t.Fatalf("injeções = %+v", *injecoes)
+			}
+			if sis.leituras < len(c.depois) {
+				t.Errorf("injetou após %d leituras, antes de o sistema terminar (%d)", sis.leituras, len(c.depois))
+			}
+		})
+	}
+}
+
+// Linha igual à de antes e nenhum "processando": não é resultado novo.
+func TestLinhaInalteradaNaoInjeta(t *testing.T) {
+	injecoes, _ := preparaOrquestrador(t, 0)
+	orq.prazo = 80 * time.Millisecond
+	sis := &sistemaComResultados{antes: []string{regAntigo}, depois: [][]string{{regAntigo}}}
+	_, out := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"conv_01abcdef"}`)
+	esperaEtapa(t, out["acompanhamento"].(map[string]any)["id"].(string), EtapaSemResultado)
+	if len(*injecoes) != 0 {
+		t.Fatalf("injetou o resultado antigo")
+	}
+}
