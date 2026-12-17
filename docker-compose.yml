@@ -11,6 +11,18 @@ services:
       - VPNPASS=${VPN_PASS:?defina VPN_PASS}
     restart: unless-stopped
 
+  # Banco das consultas e resultados já obtidos (cache por CPF).
+  consulta-db:
+    image: postgres:17-alpine
+    environment:
+      - POSTGRES_DB=consultas
+      - POSTGRES_USER=consultas
+      # Sem DB_PASSWORD o banco não sobe e a consulta segue sem cache.
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-}
+    volumes:
+      - consulta-db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
   consultar-cpf:
     build: .
     restart: unless-stopped
@@ -38,6 +50,18 @@ services:
       # Espera do resultado quando a consulta traz conversation_id.
       - RESULTADO_INTERVALO=${RESULTADO_INTERVALO:-5s}
       - RESULTADO_PRAZO=${RESULTADO_PRAZO:-20m}
+      # Cache das consultas: resultado guardado é reaproveitado por CACHE_VALIDADE
+      # ("sempre", ou um prazo como 30d ou 12h).
+      # Conexão por variáveis separadas: a senha pode ter @, : ou /.
+      - PGHOST=consulta-db
+      - PGDATABASE=consultas
+      - PGUSER=consultas
+      - PGPASSWORD=${DB_PASSWORD:-}
+      - PGSSLMODE=disable
+      - CACHE_VALIDADE=${CACHE_VALIDADE:-sempre}
+      # Espera antes do callback de um resultado vindo do cache (o agente
+      # precisa terminar o turno antes).
+      - CACHE_ATRASO_CALLBACK=${CACHE_ATRASO_CALLBACK:-20s}
       # Retorno por callback_url (n8n/Chatwoot): token enviado no header
       # X-Callback-Token e, opcional, lista de hosts aceitos (separados por vírgula).
       - CALLBACK_TOKEN=${CALLBACK_TOKEN:-}
@@ -46,8 +70,10 @@ services:
       - monitor-data:/data
     depends_on:
       - consulta-vpn
+      - consulta-db
     # Sem "ports", "container_name" nem "networks": a rede e o domínio ficam por
     # conta do Easypanel (aba Domains: serviço consultar-cpf, porta 8080).
 
 volumes:
   monitor-data:
+  consulta-db-data:
