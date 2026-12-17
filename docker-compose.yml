@@ -23,9 +23,24 @@ services:
       # Quem aparece como responsável pelo envio no sistema.
       - COLABORADOR=${COLABORADOR:-Mariana}
       - SUPERVISAO=${SUPERVISAO:-Idalina}
-      # Opcional: se definida, as requisições precisam do header X-API-Key.
+      # Se definida, /consultar e /resultado exigem o header X-API-Key, e ela é
+      # a senha do painel. Sem ela o painel (monitor da ElevenLabs) fica fechado.
       - API_KEY=${API_KEY:-}
+      # ElevenLabs sai direto pela internet, não pela VPN.
+      - NO_PROXY=api.elevenlabs.io,.elevenlabs.io
+      # Workspaces da ElevenLabs conectados pelo painel (guardam as chaves).
+      - WORKSPACES_FILE=/data/workspaces.json
+      # Opcional: já começa com este workspace conectado.
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
+      # Espera do resultado quando a consulta traz conversation_id.
+      - RESULTADO_INTERVALO=${RESULTADO_INTERVALO:-5s}
+      - RESULTADO_PRAZO=${RESULTADO_PRAZO:-20m}
+    volumes:
+      - monitor-data:/data
     depends_on:
       - consulta-vpn
     # Sem "ports", "container_name" nem "networks": a rede e o domínio ficam por
     # conta do Easypanel (aba Domains: serviço consultar-cpf, porta 8080).
+
+volumes:
+  monitor-data:

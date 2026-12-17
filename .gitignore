@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Workspaces da ElevenLabs (contêm chaves de API)
+data/
+
 # Binários
 *.exe
 consultar-cpf
