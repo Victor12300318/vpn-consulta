@@ -17,8 +17,19 @@ services:
     environment:
       - POSTGRES_DB=consultas
       - POSTGRES_USER=consultas
-      # Sem DB_PASSWORD o banco não sobe e a consulta segue sem cache.
       - POSTGRES_PASSWORD=${DB_PASSWORD:-}
+    # Sem DB_PASSWORD (ou usando DATABASE_URL de outro banco) o container fica
+    # parado com um aviso no log, sem reiniciar em loop nem quebrar o deploy;
+    # a consulta segue funcionando, só sem cache.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ -z "$$POSTGRES_PASSWORD" ]; then
+          echo "consulta-db: DB_PASSWORD não definida; banco NÃO iniciado (a consulta segue sem cache)."
+          while :; do sleep 3600; done
+        fi
+        exec docker-entrypoint.sh postgres
     volumes:
       - consulta-db-data:/var/lib/postgresql/data
     restart: unless-stopped
