@@ -27,6 +27,19 @@ var (
 	supervisao  = getenv("SUPERVISAO", "Idalina")
 
 	client = &http.Client{Timeout: 15 * time.Second}
+
+	// Acompanhamentos das consultas que trazem o ID da conversa da ElevenLabs.
+	// RESULTADO_INTERVALO: de quanto em quanto tempo /api/results é lido.
+	// RESULTADO_PRAZO: quanto tempo esperar o registro ser finalizado.
+	orq = novoOrquestrador(
+		func(ctx context.Context, cpf string) ([]json.RawMessage, error) {
+			regs, _, err := buscaRegistros(ctx, cpf)
+			return regs, err
+		},
+		nil, // o injetor da ElevenLabs é ligado em montaRotas
+		intervaloEnv("RESULTADO_INTERVALO", 5*time.Second),
+		intervaloEnv("RESULTADO_PRAZO", 20*time.Minute),
+	)
 )
 
 func getenv(key, def string) string {
@@ -45,11 +58,10 @@ func main() {
 		log.Print("aviso: API_KEY não definida, o endpoint está aberto a qualquer chamador")
 	}
 
-	http.HandleFunc("/consultar", consultarHandler)
-	http.HandleFunc("/resultado", resultadoHandler)
+	mux := montaRotas()
 
 	log.Printf("escutando em %s -> %s", listenAddr, upstreamURL)
-	log.Fatal(http.ListenAndServe(listenAddr, nil))
+	log.Fatal(http.ListenAndServe(listenAddr, mux))
 }
 
 // consultarHandler consulta o CPF em /api/checkbem e, com os dados retornados,
@@ -57,6 +69,11 @@ func main() {
 //
 //	GET  /consultar?cpf=52998224725&telefone=11987654321
 //	POST /consultar   {"cpf": "529.982.247-25", "telefone": "(11) 98765-4321"}
+//
+// Opcional: conversation_id (e workspace_id) da conversa da ElevenLabs. Com ele,
+// depois do envio um acompanhamento espera o resultado em /api/results e injeta
+// "ELEGÍVEL"/"INELEGÍVEL" na conversa (ver orquestracao.go). A resposta não
+// espera por isso: traz o id do acompanhamento, visível no painel.
 //
 // CPF e telefone são validados antes de qualquer chamada ao sistema. O envio só
 // acontece se a consulta responder 200 com nome, data de nascimento e nome da mãe.
@@ -70,22 +87,26 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var cpf, telefone string
+	var cpf, telefone, convID, wsID string
 
 	switch r.Method {
 	case http.MethodGet:
-		cpf = r.URL.Query().Get("cpf")
-		telefone = r.URL.Query().Get("telefone")
+		q := r.URL.Query()
+		cpf, telefone = q.Get("cpf"), q.Get("telefone")
+		convID, wsID = q.Get("conversation_id"), q.Get("workspace_id")
 	case http.MethodPost:
 		var body struct {
-			CPF      string `json:"cpf"`
-			Telefone string `json:"telefone"`
+			CPF            string `json:"cpf"`
+			Telefone       string `json:"telefone"`
+			ConversationID string `json:"conversation_id"`
+			WorkspaceID    string `json:"workspace_id"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "corpo JSON inválido, esperado {\"cpf\": \"...\", \"telefone\": \"...\"}")
 			return
 		}
 		cpf, telefone = body.CPF, body.Telefone
+		convID, wsID = body.ConversationID, body.WorkspaceID
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		writeError(w, http.StatusMethodNotAllowed, "use GET ou POST")
@@ -104,6 +125,11 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	telefone, ok := normalizaTelefone(telefone)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "telefone inválido: informe um celular com DDD, 11 dígitos (ex.: 11987654321)")
+		return
+	}
+	convID, wsID = strings.TrimSpace(convID), strings.TrimSpace(wsID)
+	if convID != "" && !reConversationID.MatchString(convID) {
+		writeError(w, http.StatusBadRequest, "conversation_id inválido")
 		return
 	}
 
@@ -127,6 +153,19 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		"consulta": map[string]any{"status": statusConsulta, "resposta": corpoComoJSON(corpoConsulta)},
 	}
 
+	// Com o ID da conversa, cada desfecho vira um acompanhamento visível no painel.
+	acompanhamento := func(etapa, texto string) string {
+		if convID == "" {
+			return ""
+		}
+		id := orq.criar(cpf, telefone, convID, wsID, etapa, texto)
+		if etapa == EtapaErro {
+			orq.atualizar(id, "", func(a *Acompanhamento) { a.Erro = texto })
+		}
+		saida["acompanhamento"] = map[string]any{"id": id, "conversation_id": convID, "etapa": etapa}
+		return id
+	}
+
 	var dados struct {
 		Nome    string `json:"nome"`
 		Nasc    string `json:"data_nascimento"`
@@ -137,8 +176,18 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	if statusConsulta != http.StatusOK || ilegivel || nome == "" || nasc == "" || mae == "" {
 		log.Printf("cpf=%s consulta status=%d sem dados completos, nada enviado", cpf, statusConsulta)
 		saida["erro"] = "a consulta não retornou nome, data de nascimento e nome da mãe; nada foi enviado"
+		acompanhamento(EtapaErro, saida["erro"].(string))
 		writeJSON(w, http.StatusUnprocessableEntity, saida)
 		return
+	}
+
+	// Registros que o CPF já tem: o resultado desta consulta será um registro novo.
+	var antes []json.RawMessage
+	erroAntes := ""
+	if convID != "" {
+		if antes, err = orq.buscar(r.Context(), cpf); err != nil {
+			erroAntes = "cadastro enviado, mas não foi possível ler os resultados antes do envio (" + err.Error() + "); acompanhamento não iniciado"
+		}
 	}
 
 	// 2) Envia o cadastro com os dados da consulta.
@@ -168,6 +217,7 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		// Sem resposta não dá para saber se o sistema recebeu: não repetir às cegas.
 		log.Printf("cpf=%s erro no envio (pode ter sido recebido): %v", cpf, err)
 		saida["erro"] = "falha ao enviar o cadastro: " + err.Error() + ". O sistema pode ter recebido; confira em /resultado antes de reenviar"
+		acompanhamento(EtapaErro, saida["erro"].(string))
 		writeJSON(w, http.StatusFailedDependency, saida)
 		return
 	}
@@ -177,10 +227,16 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 
 	if statusEnvio < 200 || statusEnvio > 299 {
 		saida["erro"] = fmt.Sprintf("o sistema respondeu %d ao envio do cadastro", statusEnvio)
+		acompanhamento(EtapaErro, saida["erro"].(string))
 		writeJSON(w, http.StatusFailedDependency, saida)
 		return
 	}
 	saida["enviado"] = true
+	if erroAntes != "" {
+		acompanhamento(EtapaErro, erroAntes)
+	} else if id := acompanhamento(EtapaAguardando, "cadastro enviado; aguardando o resultado do sistema"); id != "" {
+		go orq.Acompanhar(id, cpf, antes)
+	}
 	writeJSON(w, http.StatusOK, saida)
 }
 
@@ -240,32 +296,42 @@ func resultadoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, err := novaReqUpstream(r.Context(), http.MethodGet, "/api/results", nil)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
-		return
-	}
-
-	resp, err := client.Do(req)
+	achados, total, err := buscaRegistros(r.Context(), cpf)
 	if err != nil {
 		log.Printf("resultado cpf=%s erro: %v", cpf, err)
-		writeError(w, http.StatusBadGateway, "falha ao consultar o serviço: "+err.Error())
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	defer resp.Body.Close()
 
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	json.NewEncoder(w).Encode(map[string]any{
+		"cpf":        cpf,
+		"total":      len(achados),
+		"resultados": achados,
+	})
+	log.Printf("resultado cpf=%s total=%d de %d", cpf, len(achados), total)
+}
+
+// buscaRegistros busca a lista completa em /api/results e devolve só os
+// registros do CPF, byte a byte como vieram, e o total da lista.
+func buscaRegistros(ctx context.Context, cpf string) ([]json.RawMessage, int, error) {
+	req, err := novaReqUpstream(ctx, http.MethodGet, "/api/results", nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("erro ao montar a requisição")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("falha ao consultar o serviço: %w", err)
+	}
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("resultado cpf=%s status do serviço=%d", cpf, resp.StatusCode)
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("o serviço respondeu %d ao listar os resultados", resp.StatusCode))
-		return
+		return nil, 0, fmt.Errorf("o serviço respondeu %d ao listar os resultados", resp.StatusCode)
 	}
 
 	// RawMessage mantém cada registro byte a byte (ordem das chaves, 90.0 etc.).
 	var todos []json.RawMessage
 	if err := json.NewDecoder(resp.Body).Decode(&todos); err != nil {
-		log.Printf("resultado cpf=%s resposta inesperada: %v", cpf, err)
-		writeError(w, http.StatusBadGateway, "resposta inesperada do serviço: esperava uma lista JSON")
-		return
+		return nil, 0, fmt.Errorf("resposta inesperada do serviço: esperava uma lista JSON")
 	}
 
 	achados := []json.RawMessage{}
@@ -280,20 +346,13 @@ func resultadoHandler(w http.ResponseWriter, r *http.Request) {
 			achados = append(achados, item)
 		}
 	}
-
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	json.NewEncoder(w).Encode(map[string]any{
-		"cpf":        cpf,
-		"total":      len(achados),
-		"resultados": achados,
-	})
-	log.Printf("resultado cpf=%s total=%d de %d", cpf, len(achados), len(todos))
+	return achados, len(todos), nil
 }
 
-// autorizado confere o header X-API-Key quando API_KEY está definida.
-// Se devolver false, a resposta 401 já foi escrita.
+// autorizado confere o header X-API-Key (ou o login do painel) quando API_KEY
+// está definida. Se devolver false, a resposta 401 já foi escrita.
 func autorizado(w http.ResponseWriter, r *http.Request) bool {
-	if apiKey != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) != 1 {
+	if apiKey != "" && !sessaoValida(r) && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-API-Key")), []byte(apiKey)) != 1 {
 		writeError(w, http.StatusUnauthorized, "header X-API-Key ausente ou inválido")
 		return false
 	}

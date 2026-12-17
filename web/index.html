@@ -1,0 +1,3015 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>inexx · Console Real-Time ElevenLabs</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23142B4A'/%3E%3Cpath d='M9 8h4.6l2.4 3.8L18.400 8H23l-4.700 6.200L23.400 21h-4.700L16 16.800 13.200 21H8.600l5.100-6.800z' fill='%23fff'/%3E%3Crect x='8.600' y='23' width='14.800' height='2.400' rx='1.200' fill='%23F58220'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      /* Style Guide Inexx */
+      --bg-canvas: #F4F6F9;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EEF2F7;
+      --navy: #142B4A;
+      --navy-elevated: #19355C;
+      --navy-deep: #0E2038;
+      --accent: #F58220;
+      --accent-hover: #E17212;
+      --accent-soft: rgba(245, 130, 32, 0.12);
+      --accent-border: rgba(245, 130, 32, 0.34);
+
+      /* Semântica operacional */
+      --text-primary: #142B4A;
+      --text-secondary: #4E607A;
+      --text-muted: #7B8BA1;
+      --border-subtle: rgba(20, 43, 74, 0.08);
+      --border-strong: rgba(20, 43, 74, 0.15);
+
+      --danger: #DC2626;
+      --danger-bg: #FEF2F2;
+      --danger-border: rgba(220, 38, 38, 0.28);
+
+      --observe: #0EA5E9;
+      --observe-bg: rgba(14, 165, 233, 0.08);
+      --observe-border: rgba(14, 165, 233, 0.45);
+
+      --success: #059669;
+      --success-bg: rgba(5, 150, 105, 0.10);
+
+      --tag-bg: rgba(109, 40, 217, 0.09);
+      --tag-fg: #5B21B6;
+
+      /* Materiais Apple */
+      --glass-light: rgba(255, 255, 255, 0.80);
+      --glass-dock: rgba(255, 255, 255, 0.90);
+      --glass-drawer: rgba(255, 255, 255, 0.96);
+      --shadow-rail: 0 22px 48px rgba(14, 32, 56, 0.22), 0 2px 10px rgba(14, 32, 56, 0.12);
+      --shadow-glass: 0 8px 28px rgba(20, 43, 74, 0.07), 0 1px 2px rgba(20, 43, 74, 0.04);
+      --shadow-card: 0 4px 16px rgba(20, 43, 74, 0.045), 0 1px 3px rgba(20, 43, 74, 0.03);
+      --shadow-card-hover: 0 14px 32px rgba(20, 43, 74, 0.09), 0 2px 8px rgba(20, 43, 74, 0.05);
+      --shadow-dock: 0 22px 54px rgba(20, 43, 74, 0.18), 0 4px 14px rgba(20, 43, 74, 0.08);
+
+      --rail-width: 236px;
+      --radius-rail: 22px;
+      --radius-card: 18px;
+      --radius-pill: 999px;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: 16px; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(900px 420px at 18% -8%, rgba(20, 43, 74, 0.045), transparent 65%),
+        radial-gradient(640px 360px at 92% 4%, rgba(245, 130, 32, 0.04), transparent 60%);
+      background-repeat: no-repeat;
+      color: var(--text-primary);
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    button, input, select, textarea { font-family: inherit; }
+
+    .tactile {
+      transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 140ms ease, box-shadow 180ms ease, border-color 140ms ease, color 140ms ease;
+      will-change: transform;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tactile:active, .tactile.is-pressed { transform: scale(0.965); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Tag ElevenLabs [super fast] */
+    .el-tag {
+      display: inline-block;
+      padding: 1px 6px;
+      margin: 0 2px;
+      border-radius: 6px;
+      background: var(--tag-bg);
+      color: var(--tag-fg);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      vertical-align: baseline;
+    }
+
+    /* ======================================================
+       FLOATING RAIL (#142B4A)
+       ====================================================== */
+    .rail {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: var(--rail-width);
+      z-index: 40;
+      border-radius: var(--radius-rail);
+      background: linear-gradient(180deg, #173357 0%, var(--navy) 56%, var(--navy-deep) 100%);
+      color: #FFFFFF;
+      box-shadow: var(--shadow-rail);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 14px 14px;
+      overflow: hidden;
+      will-change: width;
+    }
+    .rail-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 2px 4px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 14px;
+      min-height: 52px;
+    }
+    .brand-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
+    .brand-logo-full { height: 26px; width: auto; display: block; flex-shrink: 0; }
+    .brand-logo-compact { display: none; height: 24px; width: auto; flex-shrink: 0; }
+    .rail.is-collapsed .brand-logo-full { display: none; }
+    .rail.is-collapsed .brand-logo-compact { display: block; }
+    .rail.is-collapsed .rail-header { flex-direction: column; gap: 10px; padding-bottom: 12px; }
+    .rail-collapse-btn {
+      width: 30px; height: 30px; border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.85);
+      display: grid; place-items: center; cursor: pointer; flex-shrink: 0;
+    }
+    .rail-collapse-btn:hover { background: rgba(255, 255, 255, 0.14); color: #FFFFFF; }
+    .rail-section-label {
+      font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.45); padding: 0 10px 8px; white-space: nowrap; overflow: hidden;
+    }
+    .rail.is-collapsed .rail-section-label { opacity: 0; height: 0; padding: 0; margin: 0; }
+    .rail-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-item {
+      position: relative; display: flex; align-items: center; gap: 12px; width: 100%;
+      padding: 10px 12px; border-radius: 13px; border: 1px solid transparent;
+      background: transparent; color: rgba(255, 255, 255, 0.74);
+      font-size: 13.5px; font-weight: 500; letter-spacing: -0.005em; cursor: pointer;
+      text-align: left; white-space: nowrap; overflow: hidden;
+    }
+    .nav-item:hover { background: rgba(255, 255, 255, 0.08); color: #FFFFFF; }
+    .nav-item.is-active {
+      background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+    .nav-item.is-active::before {
+      content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3.5px;
+      border-radius: 0 4px 4px 0; background: var(--accent);
+    }
+    .nav-icon { width: 20px; height: 20px; flex-shrink: 0; display: grid; place-items: center; }
+    .nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .nav-badge {
+      font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+      padding: 2px 7px; border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.92); flex-shrink: 0;
+    }
+    .nav-badge.is-accent { background: var(--accent); color: #FFFFFF; box-shadow: 0 2px 8px rgba(245, 130, 32, 0.4); }
+    .nav-badge.is-zero { background: transparent; color: rgba(255, 255, 255, 0.38); }
+    .rail.is-collapsed .nav-item { justify-content: center; padding: 11px 0; }
+    .rail.is-collapsed .nav-label { display: none; }
+    .rail.is-collapsed .nav-badge { position: absolute; top: 5px; right: 7px; padding: 1px 5px; font-size: 9.5px; }
+
+    .rail-footer { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.09); }
+    .ws-status {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 13px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px; color: rgba(255, 255, 255, 0.88); overflow: hidden; white-space: nowrap;
+    }
+    .ws-dot { width: 8px; height: 8px; border-radius: 50%; background: #34D399; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.20); flex-shrink: 0; }
+    .ws-dot.is-offline { background: #F87171; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.22); }
+    .ws-dot.is-connecting { background: var(--accent); box-shadow: 0 0 0 3px rgba(245, 130, 32, 0.24); }
+    .ws-meta { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+    .ws-meta small { font-size: 10.5px; color: rgba(255, 255, 255, 0.56); }
+    .rail.is-collapsed .ws-status { justify-content: center; padding: 10px 0; }
+    .rail.is-collapsed .ws-meta { display: none; }
+
+    .operator-card {
+      display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 13px;
+      background: rgba(255, 255, 255, 0.04); overflow: hidden; white-space: nowrap;
+    }
+    .operator-avatar {
+      width: 32px; height: 32px; border-radius: 10px; background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF; font-size: 12px; font-weight: 700; display: grid; place-items: center;
+      flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .operator-info { display: flex; flex-direction: column; min-width: 0; }
+    .operator-name { font-size: 12.5px; font-weight: 600; color: #FFFFFF; overflow: hidden; text-overflow: ellipsis; }
+    .operator-role { font-size: 11px; color: rgba(255, 255, 255, 0.56); }
+    .rail.is-collapsed .operator-card { justify-content: center; padding: 6px 0; }
+    .rail.is-collapsed .operator-info { display: none; }
+
+    /* ======================================================
+       WORKSPACE & TOPBAR TRANSLÚCIDA
+       ====================================================== */
+    .workspace { margin-left: calc(var(--rail-width) + 32px); padding: 16px 24px 136px 12px; min-height: 100vh; }
+    .topbar {
+      position: sticky; top: 16px; z-index: 25;
+      background: var(--glass-light);
+      backdrop-filter: blur(22px) saturate(185%); -webkit-backdrop-filter: blur(22px) saturate(185%);
+      border: 1px solid rgba(255, 255, 255, 0.92);
+      box-shadow: var(--shadow-glass);
+      border-radius: 20px; padding: 11px 16px; margin-bottom: 16px;
+    }
+    .topbar-row-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .title-group { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .mobile-menu-btn {
+      display: none; width: 36px; height: 36px; border-radius: 11px;
+      border: 1px solid var(--border-subtle); background: #FFFFFF; color: var(--navy); place-items: center; cursor: pointer;
+    }
+    .page-title { margin: 0; font-size: 21px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: var(--navy); font-optical-sizing: auto; }
+    .page-subtitle { margin: 2px 0 0; font-size: 12.5px; color: var(--text-secondary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px;
+      border-radius: var(--radius-pill); background: var(--success-bg); color: var(--success);
+      font-size: 11px; font-weight: 600;
+    }
+    .live-pill.is-mock { background: var(--accent-soft); color: #C25E07; }
+    .live-pill.is-error { background: var(--danger-bg); color: var(--danger); }
+    .live-pill.is-neutral { background: var(--bg-canvas); color: var(--text-secondary); }
+    .live-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse-soft 2.2s ease-in-out infinite; }
+
+    .kpi-strip { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+    .kpi-pill {
+      display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 6px 12px;
+      border-radius: 12px; background: #FFFFFF; border: 1px solid var(--border-subtle);
+      box-shadow: 0 1px 2px rgba(20, 43, 74, 0.03); font-family: inherit;
+    }
+    button.kpi-pill { cursor: pointer; }
+    button.kpi-pill:hover { border-color: var(--border-strong); }
+    .kpi-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-muted); line-height: 1.2; white-space: nowrap; }
+    .kpi-value { font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em; color: var(--navy); font-variant-numeric: tabular-nums; line-height: 1.25; display: flex; align-items: center; gap: 6px; }
+    .kpi-value small { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .kpi-pill.is-alert { background: var(--danger-bg); border-color: var(--danger-border); }
+    .kpi-pill.is-alert .kpi-label { color: #B91C1C; }
+    .kpi-pill.is-alert .kpi-value { color: var(--danger); }
+    .kpi-alert-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .kpi-pill.is-alert .kpi-alert-dot { display: block; }
+
+    .topbar-row-filters {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(20, 43, 74, 0.06); flex-wrap: wrap;
+    }
+    .segmented-group {
+      display: inline-flex; align-items: center; gap: 3px; padding: 4px; border-radius: 13px;
+      background: rgba(20, 43, 74, 0.055); flex-wrap: wrap;
+    }
+    .seg-btn {
+      border: none; background: transparent; color: var(--text-secondary);
+      font-size: 12.5px; font-weight: 600; padding: 6px 9px; border-radius: 9.5px; white-space: nowrap;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .seg-btn:hover { color: var(--navy); }
+    .seg-btn.is-active { background: #FFFFFF; color: var(--navy); box-shadow: 0 2px 6px rgba(20, 43, 74, 0.08), 0 1px 2px rgba(20, 43, 74, 0.04); }
+    .seg-count { font-size: 11px; font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--bg-canvas); color: var(--text-secondary); }
+    .seg-btn.is-active .seg-count { background: var(--navy); color: #FFFFFF; }
+    .seg-btn[data-filter="takeover"].is-active .seg-count { background: var(--accent); color: #FFFFFF; }
+
+    .filter-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; flex: 1 1 auto; min-width: 0; }
+    .select-pill {
+      height: 35px; padding: 0 9px; border-radius: 11px; border: 1px solid var(--border-subtle);
+      background: #FFFFFF; color: var(--navy); font-size: 12.5px; font-weight: 600; cursor: pointer; max-width: 168px;
+    }
+    .search-box { position: relative; display: flex; align-items: center; flex: 1 1 150px; min-width: 150px; max-width: 250px; }
+    .search-box svg { position: absolute; left: 11px; color: var(--text-muted); pointer-events: none; }
+    .search-input {
+      height: 35px; width: 100%; padding: 0 10px 0 33px; border-radius: 11px;
+      border: 1px solid var(--border-subtle); background: #FFFFFF; color: var(--navy); font-size: 12.5px;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .search-input:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(20, 43, 74, 0.08); }
+    .results-hint { margin: -6px 2px 10px; font-size: 12px; color: var(--text-muted); display: none; align-items: center; gap: 10px; }
+    .results-hint.is-visible { display: flex; }
+    .link-btn { border: none; background: none; padding: 0; color: var(--navy); font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+    .ws-errors-banner {
+      display: none; margin-bottom: 14px; padding: 11px 16px; border-radius: 14px;
+      background: var(--danger-bg); border: 1px solid var(--danger-border); color: #B91C1C;
+      font-size: 12.5px; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .ws-errors-banner.is-visible { display: flex; }
+
+    /* ======================================================
+       CARDS DE CONVERSAS AO VIVO
+       ====================================================== */
+    .calls-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .call-card {
+      background: var(--bg-surface); border-radius: var(--radius-card);
+      border: 1px solid var(--border-subtle); box-shadow: var(--shadow-card);
+      display: flex; flex-direction: column; overflow: hidden; cursor: pointer; position: relative;
+      transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms ease, border-color 180ms ease;
+    }
+    .call-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card-hover); border-color: var(--border-strong); }
+    .call-card.is-takeover { border-color: var(--accent-border); box-shadow: 0 6px 20px rgba(245, 130, 32, 0.10), var(--shadow-card); }
+    .call-card.is-error { border-color: var(--danger-border); }
+    .call-card.is-observing { border-color: var(--observe-border); box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.14), var(--shadow-card-hover); }
+
+    .card-alert-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 14px; background: var(--accent-soft); border-bottom: 1px solid rgba(245, 130, 32, 0.18);
+      font-size: 11.5px; font-weight: 600; color: #B45309;
+    }
+    .card-alert-banner.is-error { background: var(--danger-bg); border-color: rgba(220, 38, 38, 0.15); color: #B91C1C; }
+
+    .card-body { padding: 15px 16px 13px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+
+    .ws-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px;
+      border-radius: var(--radius-pill); background: var(--bg-canvas); border: 1px solid var(--border-subtle);
+      font-size: 11px; font-weight: 600; color: var(--navy); max-width: 190px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ws-chip-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .env-chip {
+      display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 7px;
+      background: var(--bg-canvas); color: var(--text-secondary); font-size: 10.5px; font-weight: 600;
+    }
+
+    .caller-name { margin: 5px 0 0; font-size: 15px; font-weight: 700; letter-spacing: -0.015em; color: var(--navy); line-height: 1.25; word-break: break-word; }
+    .caller-sub { margin-top: 3px; font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .conv-id-mono { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+
+    .timer-agent { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; gap: 4px; }
+    .timer-badge {
+      font-family: var(--font-mono); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+      padding: 3px 9px; border-radius: 9px; background: var(--bg-canvas); border: 1px solid var(--border-subtle); color: var(--navy);
+    }
+    .timer-badge.is-stale { color: #B45309; background: var(--accent-soft); border-color: var(--accent-border); }
+
+    .voice-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 11px; border-radius: 11px; background: #F0F4F8; border: 1px solid rgba(20, 43, 74, 0.06); font-size: 12px;
+    }
+    .voice-bar.is-user { background: #FAFBFD; }
+    .voice-left { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--navy); }
+    .eq-bars { display: inline-flex; align-items: flex-end; gap: 2.5px; height: 13px; }
+    .eq-bars span { width: 2.5px; border-radius: 2px; background: var(--navy); animation: eq-bounce 1.05s ease-in-out infinite; }
+    .call-card.is-observing .eq-bars span { background: var(--accent); }
+    .eq-bars span:nth-child(1) { height: 6px; animation-delay: 0s; }
+    .eq-bars span:nth-child(2) { height: 12px; animation-delay: 0.18s; }
+    .eq-bars span:nth-child(3) { height: 8px; animation-delay: 0.34s; }
+    .eq-bars span:nth-child(4) { height: 11px; animation-delay: 0.12s; }
+
+    .latency-chip { font-family: var(--font-mono); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+
+    .transcript-box { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .utterance {
+      margin: 0; font-size: 13px; line-height: 1.48; color: var(--text-secondary);
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .utterance strong { color: var(--navy); font-weight: 700; }
+
+    .card-footer {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 16px 12px; border-top: 1px solid rgba(20, 43, 74, 0.06); background: rgba(244, 246, 249, 0.5);
+    }
+    .webhook-status {
+      display: flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: 11.5px;
+      color: var(--text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .wh-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+    .wh-dot.open { background: var(--success); }
+    .wh-dot.connecting { background: var(--accent); animation: pulse-soft 1.1s infinite; }
+    .wh-dot.error { background: var(--danger); }
+
+    .btn-observe {
+      display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px;
+      border-radius: 10px; border: 1px solid var(--border-strong); background: #FFFFFF; color: var(--navy);
+      font-size: 12.5px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+    }
+    .btn-observe:hover { border-color: var(--navy); background: var(--bg-canvas); }
+    .btn-observe.is-active { background: var(--navy); border-color: var(--navy); color: #FFFFFF; box-shadow: 0 4px 12px rgba(20, 43, 74, 0.24); }
+
+    /* ======================================================
+       APPLE MUSIC LIVE STREAM DOCK
+       ====================================================== */
+    .listening-dock {
+      position: fixed; left: calc(var(--rail-width) + 44px); right: 24px; bottom: 18px; z-index: 35;
+      background: var(--glass-dock); backdrop-filter: blur(26px) saturate(195%); -webkit-backdrop-filter: blur(26px) saturate(195%);
+      border: 1px solid rgba(255, 255, 255, 0.95); box-shadow: var(--shadow-dock), 0 0 0 1px rgba(20, 43, 74, 0.08);
+      border-radius: 20px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; will-change: transform, opacity; pointer-events: auto;
+    }
+    .listening-dock.is-hidden { pointer-events: none; }
+    .dock-track { display: flex; align-items: center; gap: 11px; min-width: 0; max-width: 310px; }
+    .dock-art {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--navy-elevated), var(--navy-deep)); color: #FFFFFF;
+      display: grid; place-items: center; position: relative; flex-shrink: 0; box-shadow: 0 6px 16px rgba(20, 43, 74, 0.24);
+    }
+    .dock-art-dot { position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); border: 2px solid #FFFFFF; }
+    .dock-meta { min-width: 0; }
+    .dock-label { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); display: block; }
+    .dock-title { font-size: 13.5px; font-weight: 700; letter-spacing: -0.015em; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    .dock-sub { font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    .dock-context-form { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 200px; }
+    .dock-context-input { flex: 1; height: 36px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border-subtle); background: #FFFFFF; color: var(--navy); font-size: 12.5px; }
+    .dock-context-input:focus { outline: none; border-color: var(--navy); }
+    .dock-controls { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+
+    .btn-ghost {
+      height: 36px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border-subtle);
+      background: #FFFFFF; color: var(--navy); font-size: 12.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .btn-ghost:hover { background: var(--bg-canvas); border-color: var(--border-strong); }
+    .btn-ghost.is-danger { color: var(--danger); border-color: var(--danger-border); }
+    .btn-ghost.is-danger:hover { background: var(--danger-bg); }
+    .btn-primary-orange {
+      height: 36px; padding: 0 14px; border-radius: 11px; border: none; background: var(--accent);
+      color: #FFFFFF; font-size: 12.5px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(245, 130, 32, 0.34);
+    }
+    .btn-primary-orange:hover { background: var(--accent-hover); }
+    .btn-navy {
+      height: 36px; padding: 0 14px; border-radius: 11px; border: none; background: var(--navy);
+      color: #FFFFFF; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .btn-navy:hover { background: var(--navy-elevated); }
+
+    /* ======================================================
+       2-COLUMN ELEVENLABS-INSPIRED SPLIT DRAWER
+       ====================================================== */
+    .drawer-scrim {
+      position: fixed; inset: 0; z-index: 60; background: rgba(14, 32, 56, 0.28);
+      opacity: 0; pointer-events: none; will-change: opacity;
+    }
+    .drawer-scrim.is-open { pointer-events: auto; }
+
+    .detail-drawer {
+      position: fixed; top: 16px; right: 16px; bottom: 16px;
+      width: min(1060px, calc(100vw - 48px));
+      z-index: 70; border-radius: 22px;
+      background: var(--glass-drawer);
+      backdrop-filter: blur(28px) saturate(190%); -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.96);
+      box-shadow: -18px 24px 64px rgba(14, 32, 56, 0.24);
+      display: flex; flex-direction: column; overflow: hidden;
+      transform: translate3d(calc(100% + 36px), 0, 0); will-change: transform; pointer-events: none;
+      visibility: hidden;
+    }
+    .detail-drawer.is-interactive { pointer-events: auto; visibility: visible; }
+
+    .drawer-drag-edge {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 16px; cursor: grab;
+      touch-action: none; z-index: 5; display: flex; align-items: center; justify-content: center;
+    }
+    .drawer-grab-pill { width: 4px; height: 48px; border-radius: var(--radius-pill); background: rgba(20, 43, 74, 0.16); }
+
+    .drawer-header {
+      padding: 15px 20px 14px 24px;
+      border-bottom: 1px solid rgba(20, 43, 74, 0.08);
+      background: #FFFFFF;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      touch-action: none; cursor: grab;
+    }
+    .drawer-header-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+    .drawer-header-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+    .drawer-close {
+      width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border-subtle);
+      background: #FFFFFF; color: var(--navy); display: grid; place-items: center; cursor: pointer; flex-shrink: 0;
+    }
+
+    /* Split layout igual ao da ElevenLabs (Transcript à esquerda, Tabs Metadados/SIP/Análise/Comandos à direita) */
+    .drawer-split {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.32fr) minmax(320px, 0.95fr);
+      min-height: 0;
+      background: #FFFFFF;
+    }
+
+    .drawer-left {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-right: 1px solid var(--border-subtle);
+      background: #FFFFFF;
+    }
+    .drawer-source-banner {
+      padding: 12px 22px 10px 26px;
+      border-bottom: 1px solid rgba(20, 43, 74, 0.05);
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .el-timeline {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 22px 22px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .el-turn {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .el-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .el-avatar.agent {
+      background: radial-gradient(circle at 30% 30%, #2B5B9A, var(--navy-deep));
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(20, 43, 74, 0.22);
+    }
+    .el-avatar.user {
+      background: var(--bg-canvas);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+    }
+    .el-avatar.human {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    .el-turn-content { flex: 1; min-width: 0; }
+    .el-turn-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--navy);
+      margin-bottom: 3px;
+    }
+    .el-turn-proc {
+      font-weight: 500;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+    .el-turn-text {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: #1E293B;
+      word-break: break-word;
+    }
+    .el-turn-metrics {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .el-metric-sep { color: rgba(20, 43, 74, 0.18); }
+    .el-reasoning-btn {
+      border: none; background: transparent; padding: 0; color: var(--text-secondary);
+      font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;
+    }
+    .el-reasoning-box {
+      display: none;
+      margin-top: 6px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: var(--bg-canvas);
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+    .el-reasoning-box.is-open { display: block; }
+
+    /* Marcador inline estilo ElevenLabs: "⇄ Agente executou ..." */
+    .el-tool-divider {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(244, 246, 249, 0.7);
+      border: 1px dashed rgba(20, 43, 74, 0.14);
+      font-size: 12px;
+      color: var(--navy);
+    }
+    .el-tool-divider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+      font-weight: 600;
+    }
+    .el-expand-btn {
+      border: none; background: #FFFFFF; border: 1px solid var(--border-subtle);
+      color: var(--text-secondary); font-size: 11px; font-weight: 600;
+      padding: 2px 9px; border-radius: 99px; cursor: pointer;
+    }
+    .el-tool-payload {
+      display: none;
+      width: 100%;
+      margin: 4px 0 0;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: #FFFFFF;
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--navy);
+      overflow-x: auto;
+      max-height: 160px;
+      white-space: pre-wrap;
+    }
+    .el-tool-payload.is-open { display: block; }
+
+    .drawer-quick-composer {
+      padding: 12px 20px 14px 26px;
+      border-top: 1px solid var(--border-subtle);
+      background: #FAFBFD;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* Coluna Direita: Abas Visão geral / Dados do cliente / SIP / Análise / Comandos */
+    .drawer-right {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: #FAFBFD;
+    }
+    .drawer-tabs {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 10px 16px 0;
+      border-bottom: 1px solid var(--border-subtle);
+      background: #FFFFFF;
+      overflow-x: auto;
+    }
+    .drawer-tab {
+      position: relative;
+      border: none;
+      background: transparent;
+      padding: 9px 11px 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .drawer-tab:hover { color: var(--navy); }
+    .drawer-tab.is-active { color: var(--navy); }
+    .drawer-tab.is-active::after {
+      content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2.5px;
+      border-radius: 2px 2px 0 0; background: var(--accent);
+    }
+
+    .drawer-tab-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .inspector-section-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--navy);
+      margin: 0 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .summary-box {
+      padding: 13px 14px;
+      border-radius: 13px;
+      background: #FFFFFF;
+      border: 1px solid var(--border-subtle);
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .meta-table {
+      background: #FFFFFF;
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .meta-row {
+      display: grid;
+      grid-template-columns: 145px minmax(0, 1fr);
+      gap: 10px;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(20, 43, 74, 0.055);
+      font-size: 12.5px;
+      align-items: center;
+    }
+    .meta-row:last-child { border-bottom: none; }
+    .meta-k { color: var(--text-muted); font-weight: 500; }
+    .meta-v { color: var(--navy); font-weight: 600; word-break: break-word; display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+    .meta-v.mono { font-family: var(--font-mono); font-size: 12px; }
+
+    .copy-mini-btn {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-canvas);
+      color: var(--text-secondary);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .copy-mini-btn:hover { color: var(--navy); border-color: var(--border-strong); }
+
+    .command-panel {
+      background: #FFFFFF; border: 1px solid var(--border-subtle); border-radius: 16px;
+      padding: 14px; display: flex; flex-direction: column; gap: 11px;
+    }
+    .cmd-row { display: flex; gap: 8px; align-items: center; }
+    .cmd-input {
+      flex: 1; height: 36px; padding: 0 11px; border-radius: 10px;
+      border: 1px solid var(--border-subtle); background: var(--bg-canvas); color: var(--navy); font-size: 12.5px;
+    }
+    .cmd-input:focus { outline: none; border-color: var(--navy); background: #FFFFFF; }
+
+    /* ======================================================
+       VISÕES SECUNDÁRIAS & PÁGINA CONFIGURAÇÕES
+       ====================================================== */
+    .secondary-panel { display: none; }
+    .secondary-panel.is-visible { display: block; }
+    .settings-grid { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 18px; align-items: start; }
+    .white-card { background: #FFFFFF; border-radius: var(--radius-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-card); padding: 18px; }
+
+    .form-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 13px; }
+    .form-label { font-size: 12px; font-weight: 700; color: var(--navy); }
+    .form-help { font-size: 11.5px; color: var(--text-muted); line-height: 1.4; }
+    .form-input { height: 39px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border-strong); background: #FFFFFF; color: var(--navy); font-size: 13px; }
+    .form-input:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(20, 43, 74, 0.08); }
+    .color-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+    .swatch-btn { width: 28px; height: 28px; border-radius: 9px; border: 2px solid transparent; cursor: pointer; }
+    .swatch-btn.is-selected { border-color: #FFFFFF; box-shadow: 0 0 0 2px var(--navy); }
+
+    .ws-list { display: flex; flex-direction: column; gap: 12px; }
+    .ws-item { background: #FFFFFF; border-radius: 16px; border: 1px solid var(--border-subtle); box-shadow: var(--shadow-card); padding: 15px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .ws-item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .ws-badge-status { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: var(--radius-pill); }
+    .ws-badge-status.connected { background: var(--success-bg); color: var(--success); }
+    .ws-badge-status.auth_error, .ws-badge-status.error { background: var(--danger-bg); color: var(--danger); }
+    .ws-badge-status.untested { background: var(--bg-canvas); color: var(--text-muted); }
+
+    .cards-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .cards-3col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .agent-avatar { width: 42px; height: 42px; border-radius: 13px; background: var(--navy); color: #FFFFFF; font-weight: 700; font-size: 15px; display: grid; place-items: center; }
+
+    .history-table-wrap { background: #FFFFFF; border-radius: var(--radius-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-card); overflow-x: auto; overflow-y: hidden; }
+    table.history-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 13px; }
+    .history-table th { text-align: left; padding: 13px 16px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); background: var(--bg-canvas); border-bottom: 1px solid var(--border-subtle); }
+    .history-table td { padding: 13px 16px; border-bottom: 1px solid rgba(20, 43, 74, 0.05); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .history-table tbody tr { cursor: pointer; }
+    .history-table tbody tr:hover { background: rgba(244, 246, 249, 0.75); }
+
+    .wh-status-pill { font-family: var(--font-sans); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: var(--radius-pill); }
+    .wh-status-pill.ok { background: var(--success-bg); color: var(--success); }
+    .wh-status-pill.error { background: var(--danger-bg); color: var(--danger); }
+    .wh-status-pill.running { background: var(--accent-soft); color: #C25E07; }
+    .wh-status-pill.neutral { background: var(--bg-canvas); color: var(--text-secondary); }
+    .history-table tbody tr:focus-visible { outline-offset: -2px; }
+    .cmd-hint { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); font-weight: 500; }
+    .card-open-hint { font-size: 11.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+    .call-card:hover .card-open-hint, .call-card:focus-visible .card-open-hint { color: var(--navy); }
+    .card-footer-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .rail-backdrop { display: none; position: fixed; inset: 0; z-index: 39; background: rgba(14, 32, 56, 0.28); }
+
+    .toast {
+      position: fixed; bottom: 98px; left: calc(var(--rail-width) + 44px); z-index: 90;
+      background: var(--navy); color: #FFFFFF; padding: 11px 16px; border-radius: 14px;
+      box-shadow: var(--shadow-rail); display: flex; align-items: center; gap: 12px;
+      font-size: 13px; font-weight: 500; transform: translateY(16px); opacity: 0; pointer-events: none;
+      transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease;
+    }
+    .toast.is-visible { transform: translateY(0); opacity: 1; pointer-events: auto; }
+
+    @keyframes eq-bounce { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
+    @keyframes pulse-soft { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+
+    @media (max-width: 1220px) {
+      .calls-grid, .cards-3col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .settings-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 1100px) {
+      /* Em telas estreitas o topo ocupa várias linhas: deixa rolar junto com a página para sobrar área útil */
+      .topbar { position: static; }
+      .filter-right { justify-content: flex-start; }
+      .search-box { max-width: none; }
+    }
+    @media (max-width: 960px) {
+      .drawer-split { grid-template-columns: 1fr; overflow-y: auto; }
+      .drawer-left { border-right: none; border-bottom: 1px solid var(--border-subtle); max-height: 55vh; }
+    }
+    @media (max-width: 880px) {
+      .rail { transform: translateX(-120%); transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+      .rail.is-mobile-open { transform: translateX(0); }
+      .workspace { margin-left: 0 !important; padding: 14px 14px 160px; }
+      .listening-dock { left: 14px !important; right: 14px; flex-wrap: wrap; }
+      .mobile-menu-btn { display: grid; }
+      .calls-grid, .cards-2col, .cards-3col { grid-template-columns: 1fr; }
+      .toast { left: 14px; right: 14px; }
+      .rail.is-mobile-open ~ .rail-backdrop { display: block; }
+      .filter-right { flex-wrap: wrap; }
+      .filter-right .select-pill { flex: 1 1 130px; max-width: none; min-width: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; }
+      .tactile:active, .call-card:hover { transform: none !important; }
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .topbar, .listening-dock, .detail-drawer { background: #FFFFFF !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- FLOATING NAVY RAIL (#142B4A) -->
+  <aside class="rail" id="rail" aria-label="Navegação principal">
+    <div class="rail-header">
+      <div class="brand-wrap">
+        <svg class="brand-logo-full" viewBox="0 0 186 58" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="inexx">
+          <circle cx="11.5" cy="14" r="5.6" fill="#FFFFFF"/>
+          <rect x="6" y="23.5" width="11" height="29.5" rx="1.2" fill="#FFFFFF"/>
+          <path d="M23.5 53V23.5H34V27.6C35.8 24.6 39 22.8 43.2 22.8C50.3 22.8 54.6 27.2 54.6 35.1V53H43.6V37.1C43.6 33.4 41.8 31.4 39 31.4C36 31.4 34.4 33.5 34.4 37.3V53H23.5Z" fill="#FFFFFF"/>
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M74.4 22.8C83.7 22.8 89.6 29.2 89.6 38.4C89.6 39.4 89.5 40.3 89.4 41.1H69.5C70.3 44.3 72.7 46 76.1 46C78.7 46 80.7 45 82.1 43.4L88.6 48.2C85.7 51.7 81.3 53.7 75.5 53.7C65.8 53.7 59.3 47.4 59.3 38.2C59.3 29.1 65.8 22.8 74.4 22.8ZM79.4 34.8C78.9 31.9 77.1 30.2 74.5 30.2C71.9 30.2 70.1 32 69.5 34.8H79.4Z" fill="#FFFFFF"/>
+          <path d="M92.5 23.5H104.5L110.1 32.3L115.7 23.5H127.3L116.5 38L128 53H116L110 43.7L103.9 53H92L103.6 38L92.5 23.5Z" fill="#FFFFFF"/>
+          <path d="M126 5.5H139.2L146.5 16.2L153.8 5.5H166.7L153.2 22.6L167.8 41.2H154.5L146.3 29.5L138 41.2H125L139.6 22.6L126 5.5Z" fill="#FFFFFF"/>
+        </svg>
+
+        <svg class="brand-logo-compact" viewBox="0 0 54 44" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="inexx">
+          <circle cx="9.5" cy="11" r="4.5" fill="#FFFFFF"/>
+          <rect x="5" y="18.5" width="9" height="22.5" rx="1.2" fill="#FFFFFF"/>
+          <path d="M19.5 4.5H30.2L35.8 13.2L41.4 4.5H51.8L41.2 18.4L52.6 33.4H41.9L35.6 24L29.2 33.4H18.8L30.2 18.4L19.5 4.5Z" fill="#FFFFFF"/>
+        </svg>
+      </div>
+
+      <button class="rail-collapse-btn tactile" id="railToggleBtn" title="Recolher / expandir menu" aria-label="Recolher menu">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+    </div>
+
+    <div class="rail-section-label">Console</div>
+
+    <nav class="rail-nav" aria-label="Seções do console">
+      <button class="nav-item tactile is-active" data-view="live">
+        <span class="nav-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+          </svg>
+        </span>
+        <span class="nav-label">Ao Vivo</span>
+        <span class="nav-badge" id="navCountLive">0</span>
+      </button>
+
+      <button class="nav-item tactile" data-view="takeover">
+        <span class="nav-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+        </span>
+        <span class="nav-label">Takeover / PA</span>
+        <span class="nav-badge is-zero" id="navCountTakeover">0</span>
+      </button>
+
+      <button class="nav-item tactile" data-view="agents">
+        <span class="nav-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line>
+          </svg>
+        </span>
+        <span class="nav-label">Agentes IA</span>
+        <span class="nav-badge" id="navCountAgents">0</span>
+      </button>
+
+      <button class="nav-item tactile" data-view="history">
+        <span class="nav-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+        </span>
+        <span class="nav-label">Histórico</span>
+        <span class="nav-badge" id="navCountHistory">0</span>
+      </button>
+
+      <button class="nav-item tactile" data-view="cpf">
+        <span class="nav-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="9" cy="11" r="2.5"></circle>
+            <path d="M5.5 17c.7-1.6 2-2.5 3.5-2.5s2.8.9 3.5 2.5"></path><line x1="15" y1="10" x2="19" y2="10"></line><line x1="15" y1="14" x2="18" y2="14"></line>
+          </svg>
+        </span>
+        <span class="nav-label">Consultas CPF</span>
+        <span class="nav-badge is-zero" id="navCountCpf">0</span>
+      </button>
+
+      <button class="nav-item tactile" data-view="settings">
+        <span class="nav-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </span>
+        <span class="nav-label">Configurações</span>
+      </button>
+    </nav>
+
+    <div class="rail-footer">
+      <div class="ws-status" id="backendStatusBox" title="Status do proxy Go + WebSocket /supervisor">
+        <span class="ws-dot is-connecting" id="backendDot"></span>
+        <div class="ws-meta">
+          <strong id="backendStatusTitle">Proxy Go</strong>
+          <small id="backendStatusSub">Conectando...</small>
+        </div>
+      </div>
+
+      <div class="operator-card">
+        <div class="operator-avatar">IN</div>
+        <div class="operator-info">
+          <span class="operator-name">Supervisor Inexx</span>
+          <span class="operator-role">Monitor WS · Texto/Eventos</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="rail-backdrop" id="railBackdrop"></div>
+
+  <!-- WORKSPACE -->
+  <main class="workspace">
+    <header class="topbar">
+      <div class="topbar-row-main">
+        <div class="title-group">
+          <button class="mobile-menu-btn tactile" id="mobileMenuBtn" aria-label="Abrir navegação">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div>
+            <h1 class="page-title" id="viewTitle">Monitoramento ao Vivo</h1>
+            <div class="page-subtitle">
+              <span class="live-pill" id="modeBadge"><span class="live-pill-dot"></span> <span id="modeBadgeText">Sincronizando</span></span>
+              <span id="viewSubtitle">Chamadas em andamento · transcrição e eventos em tempo real</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-strip">
+          <div class="kpi-pill" title="Chamadas em andamento iniciadas há menos de 2 horas">
+            <span class="kpi-label">Ao vivo</span>
+            <span class="kpi-value" id="kpiOnline">0</span>
+          </div>
+          <div class="kpi-pill" title="Workspaces ElevenLabs ativos neste console">
+            <span class="kpi-label">Workspaces</span>
+            <span class="kpi-value" id="kpiWorkspaces">0</span>
+          </div>
+          <div class="kpi-pill" title="Latência média do LLM nas chamadas ao vivo (disponível após a primeira ferramenta executada)">
+            <span class="kpi-label">Latência LLM</span>
+            <span class="kpi-value" id="kpiLatency">--</span>
+          </div>
+          <button class="kpi-pill tactile" id="kpiTakeoverBtn" title="Mostrar apenas conversas assumidas por um operador humano">
+            <span class="kpi-label">Takeover</span>
+            <span class="kpi-value"><span class="kpi-alert-dot"></span> <span id="kpiTakeover">0</span></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-row-filters" id="liveFiltersRow">
+        <div class="segmented-group" role="tablist" aria-label="Filtro de estado">
+          <button class="seg-btn tactile is-active" data-filter="recent" aria-pressed="true" title="Chamadas em andamento iniciadas há menos de 2 horas">Ao vivo <span class="seg-count" id="cntRecent">0</span></button>
+          <button class="seg-btn tactile" data-filter="stale" aria-pressed="false" title="Sessões com mais de 2 horas ainda marcadas como em andamento na ElevenLabs">Travadas +2h <span class="seg-count" id="cntStale">0</span></button>
+          <button class="seg-btn tactile" data-filter="observing" aria-pressed="false" title="Conversa fixada na barra inferior">Observando <span class="seg-count" id="cntObserving">0</span></button>
+          <button class="seg-btn tactile" data-filter="takeover" aria-pressed="false" title="Conversas assumidas por um operador humano">Takeover <span class="seg-count" id="cntTakeover">0</span></button>
+          <button class="seg-btn tactile" data-filter="all" aria-pressed="false" title="Todas as conversas em andamento">Todas <span class="seg-count" id="cntAll">0</span></button>
+        </div>
+
+        <div class="filter-right">
+          <select class="select-pill" id="workspaceFilterSelect" aria-label="Filtrar por workspace">
+            <option value="all">Todos os workspaces</option>
+          </select>
+          <select class="select-pill" id="agentSelect" aria-label="Filtrar por agente">
+            <option value="all">Todos os agentes</option>
+          </select>
+          <label class="search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" class="search-input" id="searchInput" aria-label="Buscar conversas" placeholder="Buscar telefone, ID ou fala…" />
+          </label>
+        </div>
+      </div>
+    </header>
+
+    <div class="ws-errors-banner" id="wsErrorsBanner">
+      <div id="wsErrorsText"></div>
+      <button class="btn-ghost tactile" id="gotoSettingsFromError">Verificar em Configurações</button>
+    </div>
+
+    <div class="results-hint" id="resultsHint">
+      <span id="resultsHintText"></span>
+      <button type="button" class="link-btn" id="clearFiltersBtn">Limpar filtros</button>
+    </div>
+
+    <section id="view-live" class="calls-grid"></section>
+    <section id="view-takeover" class="secondary-panel"></section>
+    <section id="view-agents" class="secondary-panel"></section>
+    <section id="view-history" class="secondary-panel"></section>
+    <section id="view-settings" class="secondary-panel"></section>
+    <section id="view-cpf" class="secondary-panel"></section>
+  </main>
+
+  <!-- FLOATING APPLE-STYLE STREAM CONTROL DOCK -->
+  <div class="listening-dock is-hidden" id="listeningDock" role="region" aria-label="Barra de controle da conversa observada">
+    <div class="dock-track">
+      <div class="dock-art" aria-hidden="true">
+        <span class="dock-art-dot"></span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+        </svg>
+      </div>
+      <div class="dock-meta">
+        <span class="dock-label" id="dockLabel">Observando via WS</span>
+        <span class="dock-title" id="dockTitle">--</span>
+        <span class="dock-sub" id="dockSub">--</span>
+      </div>
+    </div>
+
+    <form class="dock-context-form" id="dockContextForm">
+      <input type="text" class="dock-context-input" id="dockContextInput" aria-label="Instrução para o agente de IA" placeholder="Instrução para a IA…" title="Envia uma orientação de contexto ao agente de IA em tempo real (contextual_update)" />
+      <button type="submit" class="btn-navy tactile" title="Envia um contextual_update ao agente">Enviar</button>
+    </form>
+
+    <div class="dock-controls">
+      <button class="btn-ghost tactile" id="dockDetailsBtn" title="Abrir transcrição e detalhes">Ver conversa</button>
+      <button class="btn-primary-orange tactile" id="dockTakeoverBtn" title="Pausa a IA e passa a conversa para o operador humano">Assumir</button>
+      <button class="btn-ghost is-danger tactile" id="dockEndBtn" title="Encerra a chamada (pede confirmação)">Encerrar</button>
+      <button class="btn-ghost tactile" id="dockExitBtn" title="Fecha esta barra; a chamada continua normalmente">Parar de observar</button>
+    </div>
+  </div>
+
+  <!-- SCRIM + 2-COLUMN ELEVENLABS-INSPIRED SPLIT DRAWER -->
+  <div class="drawer-scrim" id="drawerScrim"></div>
+  <aside class="detail-drawer" id="detailDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-drag-edge" id="drawerDragEdge" title="Arraste para fechar">
+      <div class="drawer-grab-pill"></div>
+    </div>
+
+    <div class="drawer-header" id="drawerHeader">
+      <div class="drawer-header-left">
+        <span class="ws-chip" id="drawerWsChip">Workspace</span>
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h2 class="page-title" style="font-size: 17px;" id="drawerTitle">Conversa</h2>
+            <span class="env-chip" id="drawerBranchBadge">Main</span>
+            <span class="live-pill" id="drawerWsStatusPill">WS</span>
+          </div>
+          <div class="page-subtitle" id="drawerSubtitle">--</div>
+        </div>
+      </div>
+
+      <div class="drawer-header-right">
+        <button class="btn-observe tactile" id="drawerPinDockBtn" style="height:32px; font-size:12px;" title="Fixa esta conversa na barra inferior para acompanhar e enviar comandos">Observar</button>
+        <button class="btn-ghost tactile" id="drawerCopyIdBtn" style="height:32px; font-size:12px;">Copiar ID</button>
+        <button class="drawer-close tactile" id="drawerCloseBtn" aria-label="Fechar detalhes" title="Fechar (Esc)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="drawer-split">
+      <!-- COLUNA ESQUERDA: TRANSCRIÇÃO + TELEMETRIA POR TURNO -->
+      <div class="drawer-left">
+        <div class="drawer-source-banner" id="drawerSourceBanner">Conversa ElevenLabs</div>
+        <div class="el-timeline" id="drawerTimeline"></div>
+        <form class="drawer-quick-composer" id="drawerQuickComposer">
+          <select class="select-pill" id="drawerQuickMode" style="height:36px; max-width:150px;" aria-label="Tipo de mensagem">
+            <option value="context">Instrução à IA</option>
+            <option value="human">Falar como operador</option>
+          </select>
+          <input class="cmd-input" id="drawerQuickInput" aria-label="Mensagem" placeholder="Instrução de contexto para o agente de IA…" />
+          <button type="submit" class="btn-navy tactile">Enviar</button>
+        </form>
+      </div>
+
+      <!-- COLUNA DIREITA: ABAS VISÃO GERAL / DADOS DO CLIENTE / SIP / ANÁLISE / COMANDOS -->
+      <div class="drawer-right">
+        <div class="drawer-tabs" role="tablist">
+          <button class="drawer-tab is-active" data-dtab="overview">Visão geral</button>
+          <button class="drawer-tab" data-dtab="client">Dados do cliente</button>
+          <button class="drawer-tab" data-dtab="sip">SIP</button>
+          <button class="drawer-tab" data-dtab="analysis">Análise</button>
+          <button class="drawer-tab" data-dtab="commands">Comandos</button>
+        </div>
+        <div class="drawer-tab-body" id="drawerTabBody"></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toastText"></span>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => r.unregister());
+      }).catch(() => {});
+    }
+
+    const DEFAULT_BACKEND_URL = window.location.protocol.startsWith('http')
+      ? window.location.origin
+      : 'http://localhost:8787';
+
+    function getApiBase() {
+      const custom = localStorage.getItem('inexx_backend_url_custom');
+      if (custom) return custom.replace(/\/$/, '');
+      return DEFAULT_BACKEND_URL.replace(/\/$/, '');
+    }
+    function getWsBase() {
+      return getApiBase().replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+    }
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function createSpring({ value = 0, damping = 1.0, response = 0.35, onUpdate, onRest }) {
+      let current = value, target = value, velocity = 0, rafId = null, lastTime = null;
+      function tick(now) {
+        if (lastTime === null) lastTime = now;
+        // Integra em sub-passos de 4ms: a animação dura o mesmo tempo real mesmo com poucos quadros por segundo
+        let remaining = Math.min(0.5, (now - lastTime) / 1000);
+        lastTime = now;
+        const omega = (2 * Math.PI) / Math.max(0.08, response);
+        const k = omega * omega, c = 2 * damping * omega;
+        while (remaining > 0) {
+          const dt = Math.min(0.004, remaining);
+          remaining -= dt;
+          const force = -k * (current - target) - c * velocity;
+          velocity += force * dt;
+          current += velocity * dt;
+        }
+        onUpdate(current);
+        if (Math.abs(current - target) < 0.001 && Math.abs(velocity) < 0.001) {
+          current = target; velocity = 0; onUpdate(current); rafId = null; lastTime = null;
+          if (onRest) onRest(current);
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      }
+      return {
+        setTarget(nextTarget, initialVelocity = null) {
+          target = nextTarget;
+          if (initialVelocity !== null) velocity = initialVelocity;
+          if (prefersReducedMotion) {
+            current = nextTarget; velocity = 0; onUpdate(current);
+            if (onRest) onRest(current);
+            return;
+          }
+          if (!rafId) { lastTime = null; rafId = requestAnimationFrame(tick); }
+        },
+        jumpTo(val) {
+          if (rafId) cancelAnimationFrame(rafId);
+          rafId = null; lastTime = null; current = val; target = val; velocity = 0; onUpdate(current);
+        },
+        get value() { return current; }
+      };
+    }
+
+    function rubberband(overshoot, dimension, constant = 0.55) {
+      return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+    }
+    function project(initialVelocity, decelerationRate = 0.998) {
+      return (initialVelocity / 1000) * decelerationRate / (1 - decelerationRate);
+    }
+
+    /* ======================================================
+       ESTADO
+       ====================================================== */
+    const STALE_THRESHOLD_SECS = 7200; // > 2 horas = sessão travada na ElevenLabs
+
+    const state = {
+      view: 'live',
+      filter: 'recent',
+      workspaceFilter: 'all',
+      agentFilter: 'all',
+      search: '',
+      railCollapsed: false,
+      mockMode: false,
+      backendOnline: false,
+      wsSupervisorState: 'connecting',
+      workspaces: [],
+      workspaceErrors: [],
+      conversations: [],
+      history: [],
+      agents: [],
+      historyErrors: [],
+      agentsErrors: [],
+      observingKey: null,
+      selectedKey: null,
+      selectedConvMeta: null,
+      drawerTab: 'overview',
+      drawerDetail: null,
+      drawerDetailLoading: false,
+      subscribedKeys: new Set(),
+      streams: new Map(),
+      newWsColor: '#142B4A',
+      addingWorkspace: false
+    };
+
+    const els = {
+      rail: document.getElementById('rail'),
+      railToggleBtn: document.getElementById('railToggleBtn'),
+      mobileMenuBtn: document.getElementById('mobileMenuBtn'),
+      backendDot: document.getElementById('backendDot'),
+      backendStatusTitle: document.getElementById('backendStatusTitle'),
+      backendStatusSub: document.getElementById('backendStatusSub'),
+      viewTitle: document.getElementById('viewTitle'),
+      viewSubtitle: document.getElementById('viewSubtitle'),
+      modeBadge: document.getElementById('modeBadge'),
+      modeBadgeText: document.getElementById('modeBadgeText'),
+      liveFiltersRow: document.getElementById('liveFiltersRow'),
+      workspaceFilterSelect: document.getElementById('workspaceFilterSelect'),
+      agentSelect: document.getElementById('agentSelect'),
+      searchInput: document.getElementById('searchInput'),
+      wsErrorsBanner: document.getElementById('wsErrorsBanner'),
+      wsErrorsText: document.getElementById('wsErrorsText'),
+      gotoSettingsFromError: document.getElementById('gotoSettingsFromError'),
+      viewLive: document.getElementById('view-live'),
+      viewTakeover: document.getElementById('view-takeover'),
+      viewAgents: document.getElementById('view-agents'),
+      viewHistory: document.getElementById('view-history'),
+      viewSettings: document.getElementById('view-settings'),
+      listeningDock: document.getElementById('listeningDock'),
+      dockLabel: document.getElementById('dockLabel'),
+      dockTitle: document.getElementById('dockTitle'),
+      dockSub: document.getElementById('dockSub'),
+      dockContextForm: document.getElementById('dockContextForm'),
+      dockContextInput: document.getElementById('dockContextInput'),
+      dockDetailsBtn: document.getElementById('dockDetailsBtn'),
+      dockTakeoverBtn: document.getElementById('dockTakeoverBtn'),
+      dockEndBtn: document.getElementById('dockEndBtn'),
+      dockExitBtn: document.getElementById('dockExitBtn'),
+      drawerScrim: document.getElementById('drawerScrim'),
+      detailDrawer: document.getElementById('detailDrawer'),
+      drawerDragEdge: document.getElementById('drawerDragEdge'),
+      drawerHeader: document.getElementById('drawerHeader'),
+      drawerCloseBtn: document.getElementById('drawerCloseBtn'),
+      drawerWsChip: document.getElementById('drawerWsChip'),
+      drawerTitle: document.getElementById('drawerTitle'),
+      drawerBranchBadge: document.getElementById('drawerBranchBadge'),
+      drawerWsStatusPill: document.getElementById('drawerWsStatusPill'),
+      drawerSubtitle: document.getElementById('drawerSubtitle'),
+      drawerPinDockBtn: document.getElementById('drawerPinDockBtn'),
+      drawerCopyIdBtn: document.getElementById('drawerCopyIdBtn'),
+      drawerSourceBanner: document.getElementById('drawerSourceBanner'),
+      drawerTimeline: document.getElementById('drawerTimeline'),
+      drawerQuickComposer: document.getElementById('drawerQuickComposer'),
+      drawerQuickMode: document.getElementById('drawerQuickMode'),
+      drawerQuickInput: document.getElementById('drawerQuickInput'),
+      drawerTabBody: document.getElementById('drawerTabBody'),
+      toast: document.getElementById('toast'),
+      toastText: document.getElementById('toastText'),
+      kpiTakeoverBtn: document.getElementById('kpiTakeoverBtn')
+    };
+
+    function convKey(wsId, convId) { return `${wsId || ''}::${convId}`; }
+    function getStream(key) {
+      if (!state.streams.has(key)) {
+        state.streams.set(key, {
+          wsStatus: 'idle',
+          wsDetail: '',
+          streamReady: false,
+          events: [],
+          tools: [],
+          takeover: false,
+          lastSpeaker: '',
+          lastText: '',
+          llmLatencyMs: null,
+          endConfirmUntil: 0
+        });
+      }
+      return state.streams.get(key);
+    }
+
+    function escapeHTML(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    // Formata tags ElevenLabs [super fast] -> chip visual limpo
+    function formatMessageWithTags(text) {
+      const escaped = escapeHTML(text || '');
+      return escaped.replace(/\[([^\]]{1,28})\]/g, '<span class="el-tag">[$1]</span>');
+    }
+
+    function isStaleConversation(c) {
+      if (!c || !c.startTimeUnixSecs) return false;
+      return (Math.floor(Date.now() / 1000) - c.startTimeUnixSecs) > STALE_THRESHOLD_SECS;
+    }
+
+    function formatHumanDuration(startUnixSecs) {
+      const diff = Math.max(0, Math.floor(Date.now() / 1000) - (startUnixSecs || Math.floor(Date.now() / 1000)));
+      if (diff >= 86400) {
+        const d = Math.floor(diff / 86400);
+        const h = Math.floor((diff % 86400) / 3600);
+        return `${d}d ${h}h`;
+      }
+      if (diff >= 3600) {
+        const h = Math.floor(diff / 3600);
+        const m = Math.floor((diff % 3600) / 60);
+        return `${h}h ${m}m`;
+      }
+      const m = Math.floor(diff / 60);
+      const s = diff % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function formatSecs(secs) {
+      const n = Number(secs || 0);
+      const m = Math.floor(n / 60);
+      const s = Math.floor(n % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function formatPhonePretty(num) {
+      const s = String(num || '').replace(/\D/g, '');
+      if (s.length === 11) return `(${s.slice(0,2)}) ${s.slice(2,7)}-${s.slice(7)}`;
+      if (s.length === 10) return `(${s.slice(0,2)}) ${s.slice(2,6)}-${s.slice(6)}`;
+      return num || '';
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      els.toastText.textContent = msg;
+      els.toast.classList.add('is-visible');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => els.toast.classList.remove('is-visible'), 3600);
+    }
+
+    /* ======================================================
+       RENDER SEM RECRIAR O DOM À TOA
+       (a tela recebe eventos o tempo todo; recriar tudo a cada evento
+        fazia cliques falharem, o hover piscar e a rolagem voltar ao topo)
+       ====================================================== */
+    function setHTMLIfChanged(el, html) {
+      if (el._lastHTML === html) return false;
+      el._lastHTML = html;
+      el.innerHTML = html;
+      return true;
+    }
+
+    // Enquanto o ponteiro está pressionado sobre um card, ele não é substituído (senão o clique se perde)
+    let pressedCardEl = null;
+    document.addEventListener('pointerdown', (e) => { pressedCardEl = e.target.closest ? e.target.closest('.call-card') : null; }, true);
+    const releasePressedCard = () => {
+      if (!pressedCardEl) return;
+      pressedCardEl = null;
+      setTimeout(() => { if (state.view === 'live') renderLiveCalls(); }, 0);
+    };
+    document.addEventListener('pointerup', releasePressedCard, true);
+    document.addEventListener('pointercancel', releasePressedCard, true);
+
+    function reconcileKeyed(container, items) {
+      if (container._lastHTML != null) { container.innerHTML = ''; container._lastHTML = null; }
+      const existing = new Map();
+      for (const child of Array.from(container.children)) {
+        if (child.dataset && child.dataset.key) existing.set(child.dataset.key, child);
+        else child.remove();
+      }
+      let cursor = container.firstElementChild;
+      for (const item of items) {
+        let el = existing.get(item.key);
+        existing.delete(item.key);
+        if (el && el._html !== item.html && el !== pressedCardEl) {
+          const tpl = document.createElement('template');
+          tpl.innerHTML = item.html.trim();
+          const fresh = tpl.content.firstElementChild;
+          fresh._html = item.html;
+          // Preserva o foco do teclado ao trocar o card
+          const active = document.activeElement;
+          let refocus = null;
+          if (active && el.contains(active)) refocus = active === el ? '' : (active.dataset.action ? `[data-action="${active.dataset.action}"]` : null);
+          el.replaceWith(fresh);
+          if (cursor === el) cursor = fresh;
+          el = fresh;
+          if (refocus !== null) (refocus ? el.querySelector(refocus) : el)?.focus({ preventScroll: true });
+        } else if (!el) {
+          const tpl = document.createElement('template');
+          tpl.innerHTML = item.html.trim();
+          el = tpl.content.firstElementChild;
+          el._html = item.html;
+        }
+        if (el === cursor) cursor = cursor.nextElementSibling;
+        else container.insertBefore(el, cursor);
+      }
+      for (const stale of existing.values()) stale.remove();
+    }
+
+    /* ======================================================
+       RÓTULOS AMIGÁVEIS (os valores técnicos continuam nos tooltips)
+       ====================================================== */
+    function plural(n, one, many) { return `${n} ${Number(n) === 1 ? one : many}`; }
+    function streamStatusLabel(s) {
+      return { open: 'Stream conectado', connecting: 'Conectando…', idle: 'Aguardando conexão', error: 'Erro no stream', closed: 'Stream encerrado' }[s] || `Stream: ${s}`;
+    }
+    // Traduz o erro bruto do stream (às vezes uma página HTML inteira) em uma frase curta
+    function friendlyStreamError(detail) {
+      const d = String(detail || '');
+      if (/\b429\b/.test(d)) return 'A ElevenLabs limitou as requisições (HTTP 429). Tente novamente em instantes.';
+      if (/Acesso negado|\b401\b|\b403\b/.test(d)) return 'Acesso negado pela ElevenLabs. Verifique a chave do workspace em Configurações.';
+      if (/\b404\b/.test(d)) return 'Conversa não encontrada na ElevenLabs (pode já ter sido encerrada).';
+      const clean = d.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      return clean ? (clean.length > 140 ? `${clean.slice(0, 140)}…` : clean) : 'Erro no stream desta conversa.';
+    }
+    function sourceLabel(s) {
+      return { sip_trunk: 'SIP', sip_trunking: 'SIP', twilio: 'Twilio', widget: 'Widget', web: 'Web' }[s] || s || 'SIP';
+    }
+    function directionLabel(d) {
+      return { inbound: 'Recebida', outbound: 'Efetuada' }[d] || d || '';
+    }
+    function convStatusLabel(s) {
+      return { 'in-progress': 'Em andamento', done: 'Encerrada', processing: 'Processando', failed: 'Falhou', initiated: 'Iniciando' }[s] || s || '--';
+    }
+    function resultLabel(s) {
+      return { success: 'Bem-sucedida', failure: 'Falhou', unknown: 'Sem avaliação' }[s] || convStatusLabel(s);
+    }
+    function resultClass(s) {
+      return s === 'success' ? 'ok' : s === 'failure' || s === 'failed' ? 'error' : 'neutral';
+    }
+    function workspaceStatusLabel(s) {
+      return { connected: 'Conectado', auth_error: 'Chave inválida', error: 'Erro', untested: 'Não testado' }[s] || s || 'Não testado';
+    }
+
+    /* ======================================================
+       SPRINGS DE UI
+       ====================================================== */
+    const railSpring = createSpring({
+      value: 236, damping: 1.0, response: 0.34,
+      onUpdate(w) { document.documentElement.style.setProperty('--rail-width', `${w.toFixed(1)}px`); }
+    });
+    const dockSpring = createSpring({
+      value: 0, damping: 0.92, response: 0.36,
+      onUpdate(p) {
+        const y = (1 - p) * 96, sc = 0.96 + 0.04 * p;
+        els.listeningDock.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+        els.listeningDock.style.opacity = Math.max(0, Math.min(1, p)).toFixed(3);
+        els.listeningDock.style.visibility = p < 0.02 ? 'hidden' : 'visible';
+      }
+    });
+
+    let drawerOpen = false;
+    const drawerWidth = () => els.detailDrawer.getBoundingClientRect().width || 1040;
+    const drawerSpring = createSpring({
+      value: 1, damping: 1.0, response: 0.35,
+      onUpdate(p) {
+        // Deslocamento relativo à própria largura: continua fora da tela se a janela for redimensionada
+        els.detailDrawer.style.transform = `translate3d(calc(${p.toFixed(4)} * (100% + 36px)), 0, 0)`;
+        els.drawerScrim.style.opacity = Math.max(0, Math.min(1, 1 - p)).toFixed(3);
+      },
+      onRest(p) {
+        if (p >= 0.99 && !drawerOpen) {
+          els.detailDrawer.classList.remove('is-interactive');
+          els.drawerScrim.classList.remove('is-open');
+        }
+      }
+    });
+    let drawerReturnFocus = null;
+
+    async function openDrawer(key, convObj = null) {
+      if (state.selectedKey !== key) {
+        // Outra conversa: nada digitado para a anterior pode sobrar nos campos de comando
+        els.drawerTabBody._lastHTML = null;
+        els.drawerTabBody.innerHTML = '';
+        els.drawerQuickInput.value = '';
+      }
+      state.selectedKey = key;
+      state.selectedConvMeta = convObj || state.conversations.find((c) => convKey(c.workspaceId, c.conversationId) === key) || state.history.find((h) => convKey(h.workspaceId, h.conversationId) === key) || null;
+      state.drawerDetail = null;
+      state.drawerDetailLoading = true;
+      renderedDrawerTabKey = null;
+
+      if (!state.selectedConvMeta || state.selectedConvMeta.status === 'in-progress') {
+        ensureSubscribed(key);
+      }
+
+      if (!drawerOpen) drawerReturnFocus = document.activeElement;
+      drawerOpen = true;
+      drawerTimelineKey = null;
+      els.detailDrawer.classList.add('is-interactive');
+      els.drawerScrim.classList.add('is-open');
+      drawerSpring.setTarget(0);
+      renderDrawer();
+      els.drawerCloseBtn.focus({ preventScroll: true });
+
+      // Busca detalhes completos da ElevenLabs (metadados, SIP, dynamic_variables, resumo, histórico de turnos)
+      const [workspaceId, conversationId] = key.split('::');
+      try {
+        const detail = await apiFetch(`/api/conversations/${encodeURIComponent(workspaceId)}/${encodeURIComponent(conversationId)}`);
+        if (state.selectedKey === key) {
+          state.drawerDetail = detail;
+        }
+      } catch {
+        /* fallback para eventos WS se o endpoint detalhado falhar */
+      } finally {
+        if (state.selectedKey === key) {
+          state.drawerDetailLoading = false;
+          renderedDrawerTabKey = null;
+          renderDrawer();
+        }
+      }
+    }
+
+    function closeDrawer(velocityPx = 0) {
+      if (!drawerOpen) return;
+      drawerOpen = false;
+      const w = drawerWidth() + 36;
+      drawerSpring.setTarget(1, velocityPx / w);
+      // Devolve o foco para o card/linha que abriu a gaveta (o elemento pode ter sido recriado)
+      const prev = drawerReturnFocus;
+      drawerReturnFocus = null;
+      const target = prev && prev.isConnected ? prev
+        : (state.selectedKey ? document.querySelector(`[data-key="${CSS.escape(state.selectedKey)}"]`) : null);
+      if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+    }
+
+    function bindDrawerDrag(handleEl) {
+      let dragging = false, startX = 0, startProgress = 0, history = [];
+      handleEl.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        dragging = true; handleEl.setPointerCapture(e.pointerId);
+        startX = e.clientX; startProgress = drawerSpring.value;
+        history = [{ x: e.clientX, t: performance.now() }];
+      });
+      handleEl.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const w = drawerWidth() + 36;
+        let nextPx = startProgress * w + (e.clientX - startX);
+        if (nextPx < 0) nextPx = -rubberband(-nextPx, 240, 0.45);
+        drawerSpring.jumpTo(nextPx / w);
+        history.push({ x: e.clientX, t: performance.now() });
+        if (history.length > 6) history.shift();
+      });
+      const endDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        let vx = 0;
+        if (history.length >= 2) {
+          const dt = (history[history.length - 1].t - history[0].t) / 1000;
+          if (dt > 0.005) vx = (history[history.length - 1].x - history[0].x) / dt;
+        }
+        const w = drawerWidth() + 36;
+        const projected = drawerSpring.value * w + project(vx, 0.996);
+        if (projected > w * 0.38 || vx > 550) { drawerOpen = true; closeDrawer(vx); }
+        else { drawerOpen = true; drawerSpring.setTarget(0, vx / w); }
+      };
+      handleEl.addEventListener('pointerup', endDrag);
+      handleEl.addEventListener('pointercancel', endDrag);
+    }
+    bindDrawerDrag(els.drawerDragEdge);
+    bindDrawerDrag(els.drawerHeader);
+
+    /* ======================================================
+       WEBSOCKET MULTIPLEXADO (/supervisor)
+       ====================================================== */
+    let supervisorWS = null;
+    let wsReconnectTimer = null;
+
+    function connectSupervisorWS() {
+      if (supervisorWS && (supervisorWS.readyState === WebSocket.OPEN || supervisorWS.readyState === WebSocket.CONNECTING)) return;
+      state.wsSupervisorState = 'connecting';
+      updateBackendBadge();
+      try { supervisorWS = new WebSocket(`${getWsBase()}/supervisor`); } catch { state.wsSupervisorState = 'offline'; updateBackendBadge(); return; }
+
+      supervisorWS.onopen = () => {
+        state.wsSupervisorState = 'open';
+        updateBackendBadge();
+        if (state.subscribedKeys.size > 0) {
+          const subs = Array.from(state.subscribedKeys).map((k) => {
+            const [workspaceId, conversationId] = k.split('::');
+            return { workspaceId, conversationId };
+          });
+          supervisorWS.send(JSON.stringify({ type: 'subscribe', subscriptions: subs }));
+        }
+      };
+
+      supervisorWS.onmessage = (evt) => {
+        let msg;
+        try { msg = JSON.parse(evt.data); } catch { return; }
+        if (msg.type === 'supervisor_status') {
+          state.wsSupervisorState = msg.status === 'open' ? 'open' : 'error';
+          updateBackendBadge();
+          return;
+        }
+        const key = convKey(msg.workspaceId, msg.conversationId);
+        const st = getStream(key);
+
+        if (msg.type === 'conv_status') {
+          st.wsStatus = msg.status;
+          st.wsDetail = msg.detail || '';
+          renderAllDynamicViews();
+          return;
+        }
+        if (msg.type === 'conv_event') {
+          ingestElevenLabsEvent(key, msg.event);
+          renderAllDynamicViews();
+          return;
+        }
+        if (msg.type === 'command_ack') {
+          showToast(`Comando "${msg.command_type}" enviado para ElevenLabs.`);
+          return;
+        }
+        if (msg.type === 'command_error') {
+          showToast(`Erro no comando: ${msg.detail}`);
+        }
+      };
+
+      supervisorWS.onclose = () => {
+        state.wsSupervisorState = 'offline';
+        updateBackendBadge();
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = setTimeout(connectSupervisorWS, 2500);
+      };
+      supervisorWS.onerror = () => { state.wsSupervisorState = 'offline'; updateBackendBadge(); };
+    }
+
+    function ensureSubscribed(key) {
+      if (!key) return;
+      if (!state.subscribedKeys.has(key)) {
+        state.subscribedKeys.add(key);
+        const [workspaceId, conversationId] = key.split('::');
+        if (supervisorWS && supervisorWS.readyState === WebSocket.OPEN) {
+          supervisorWS.send(JSON.stringify({ type: 'subscribe', subscriptions: [{ workspaceId, conversationId }] }));
+        }
+      }
+    }
+
+    function sendControlCommand(key, command) {
+      if (!key) return false;
+      ensureSubscribed(key);
+      const [workspaceId, conversationId] = key.split('::');
+      if (!supervisorWS || supervisorWS.readyState !== WebSocket.OPEN) {
+        showToast('WebSocket /supervisor desconectado.');
+        return false;
+      }
+      supervisorWS.send(JSON.stringify({ type: 'command', workspaceId, conversationId, command }));
+      return true;
+    }
+
+    function ingestElevenLabsEvent(key, ev) {
+      if (!ev || typeof ev !== 'object') return;
+      const st = getStream(key);
+      const ts = ev.timestamp_unix
+        ? new Date(ev.timestamp_unix * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      if (ev.type === 'connected' || ev.type === 'history_complete') {
+        st.streamReady = true;
+        return;
+      }
+
+      if (ev.type === 'agent_response' || ev.agent_response_event) {
+        const text = ev.agent_response_event?.agent_response ?? ev.text ?? '';
+        const respId = ev.agent_response_event?.response_id || `ag_${ev.event_id}_${st.events.length}`;
+        if (text && !st.events.some((e) => e.dedupId && e.dedupId === respId)) {
+          st.lastSpeaker = 'agent';
+          st.lastText = text;
+          st.events.push({ kind: 'agent', who: 'Agente', time: ts, text, eventId: ev.event_id, dedupId: respId });
+        }
+      } else if (ev.type === 'user_transcript' || ev.user_transcription_event) {
+        const text = ev.user_transcription_event?.user_transcript ?? ev.text ?? '';
+        const uId = `usr_${ev.event_id}_${text.slice(0, 24)}`;
+        if (text && !st.events.some((e) => e.dedupId && e.dedupId === uId)) {
+          st.lastSpeaker = 'user';
+          st.lastText = text;
+          st.events.push({ kind: 'user', who: 'Cliente', time: ts, text, eventId: ev.event_id, dedupId: uId });
+        }
+      } else if (ev.type === 'agent_tool_response' && ev.agent_tool_response) {
+        const tr = ev.agent_tool_response;
+        if (typeof tr.llm_latency_ms === 'number') st.llmLatencyMs = tr.llm_latency_ms;
+        st.tools.unshift(tr);
+        if (st.tools.length > 25) st.tools.pop();
+        st.events.push({
+          kind: 'tool',
+          who: tr.tool_name || 'Webhook / Tool',
+          time: ts,
+          text: `Agente executou ${tr.tool_name} (${tr.status || (tr.is_error ? 'erro' : 'ok')}) · ${tr.execution_time_ms ?? 0}ms`,
+          toolData: tr,
+          eventId: ev.event_id
+        });
+      } else if (ev.type === 'human_operator_message') {
+        st.events.push({ kind: 'human', who: 'Operador Humano', time: ts, text: ev.text || '', eventId: ev.event_id });
+      } else if (ev.type === 'monitoring_system_event') {
+        if (String(ev.text || '').includes('Takeover humano ativado')) st.takeover = true;
+        if (String(ev.text || '').includes('Takeover humano encerrado')) st.takeover = false;
+        st.events.push({ kind: 'system', who: 'Sistema', time: ts, text: ev.text || '', eventId: ev.event_id });
+      } else if (ev.type === 'interruption') {
+        st.events.push({ kind: 'system', who: 'Interrupção', time: ts, text: 'Cliente interrompeu a fala do agente.' });
+      } else if (ev.type === 'error' || ev.error) {
+        st.events.push({ kind: 'system', who: 'Aviso WS', time: ts, text: String(ev.error || ev.message || JSON.stringify(ev)) });
+      }
+
+      if (st.events.length > 120) st.events = st.events.slice(-120);
+    }
+
+    /* ======================================================
+       REST API FETCH & POLLING
+       ====================================================== */
+    async function apiFetch(path, options = {}) {
+      const res = await fetch(`${getApiBase()}${path}`, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function refreshWorkspaces() {
+      const data = await apiFetch('/api/workspaces');
+      state.workspaces = data.workspaces || [];
+      state.mockMode = Boolean(data.mockMode);
+      populateWorkspaceFilter();
+      document.getElementById('kpiWorkspaces').textContent = state.workspaces.filter((w) => w.enabled).length;
+      if (state.view === 'settings') renderSettings();
+    }
+
+    let lastGoodConversationsAt = 0;
+    async function refreshActiveConversations() {
+      const data = await apiFetch('/api/conversations/active');
+      state.backendOnline = true;
+      state.mockMode = Boolean(data.mockMode);
+      state.workspaceErrors = data.workspaceErrors || [];
+      // Falha temporária da ElevenLabs (ex.: 429) com lista vazia: mantém as chamadas já exibidas em vez de esvaziar a tela
+      // (só por 30s desde a última resposta boa, para não manter chamadas já encerradas na tela indefinidamente)
+      const gotList = (data.conversations || []).length > 0 || !state.workspaceErrors.length;
+      if (gotList) lastGoodConversationsAt = Date.now();
+      if (gotList || Date.now() - lastGoodConversationsAt > 30000) state.conversations = data.conversations || [];
+
+      // Assina apenas conversas recentes (<2h) automaticamente para evitar abrir 50 WS em sessões zumbi antigas; zumbis assinam ao clicar/observar
+      for (const c of state.conversations) {
+        const key = convKey(c.workspaceId, c.conversationId);
+        const st = getStream(key);
+        if (c.lastTurnText && !st.lastText) {
+          st.lastText = c.lastTurnText;
+          st.lastSpeaker = c.lastTurnRole === 'user' ? 'user' : 'agent';
+        }
+        if (!isStaleConversation(c)) {
+          ensureSubscribed(key);
+        }
+      }
+
+      if (state.observingKey && !state.conversations.some((c) => convKey(c.workspaceId, c.conversationId) === state.observingKey)) {
+        state.observingKey = null;
+      }
+
+      populateAgentFilter();
+      updateBackendBadge();
+      renderWorkspaceErrors();
+      renderAllDynamicViews();
+    }
+
+    async function refreshAgentsAndHistory() {
+      try {
+        const [agData, histData] = await Promise.all([
+          apiFetch('/api/agents'),
+          apiFetch('/api/conversations/history')
+        ]);
+        // Se a ElevenLabs falhou (ex.: 429) e a lista veio vazia, mantém os últimos dados bons e mostra o erro
+        state.agentsErrors = agData.workspaceErrors || [];
+        state.historyErrors = histData.workspaceErrors || [];
+        if ((agData.agents || []).length || !state.agentsErrors.length) state.agents = agData.agents || [];
+        if ((histData.conversations || []).length || !state.historyErrors.length) state.history = histData.conversations || [];
+      } catch (err) {
+        state.historyErrors = [{ workspaceName: 'Servidor', error: err.message || 'Falha de conexão' }];
+        state.agentsErrors = state.historyErrors;
+      }
+      document.getElementById('navCountAgents').textContent = state.agents.length;
+      document.getElementById('navCountHistory').textContent = state.history.length;
+      if (state.view === 'agents') renderAgentsView();
+      if (state.view === 'history') renderHistoryView();
+    }
+
+    function loadErrorCard(errors, what) {
+      if (!errors || !errors.length) return '';
+      return `
+        <div class="ws-errors-banner is-visible" role="alert">
+          <div><strong>Não foi possível atualizar ${what}.</strong> ${errors.map((e) => `${escapeHTML(e.workspaceName || 'Workspace')}: ${escapeHTML(friendlyStreamError(e.error))}`).join(' · ')}</div>
+          <button class="btn-ghost tactile" data-action="reload-lists">Tentar novamente</button>
+        </div>`;
+    }
+
+    async function bootstrap() {
+      try {
+        await refreshWorkspaces();
+        await refreshActiveConversations();
+        await refreshAgentsAndHistory();
+        connectSupervisorWS();
+      } catch {
+        state.backendOnline = false;
+        updateBackendBadge();
+        renderAllDynamicViews();
+      }
+    }
+
+    setInterval(async () => {
+      try { await refreshActiveConversations(); }
+      catch { state.backendOnline = false; updateBackendBadge(); }
+    }, 4000);
+
+    /* ======================================================
+       RENDERIZAÇÃO
+       ====================================================== */
+    function updateBackendBadge() {
+      if (!state.backendOnline) {
+        els.backendDot.className = 'ws-dot is-offline';
+        els.backendStatusTitle.textContent = 'Backend Offline';
+        els.backendStatusSub.textContent = getApiBase();
+        els.modeBadge.className = 'live-pill is-error';
+        els.modeBadgeText.textContent = 'Sem conexão com Go';
+        return;
+      }
+      if (state.wsSupervisorState === 'open') {
+        els.backendDot.className = 'ws-dot';
+        els.backendStatusTitle.textContent = 'Go + WS /supervisor';
+        els.backendStatusSub.textContent = state.mockMode ? 'Modo Simulação ativo' : 'Stream ElevenLabs pronto';
+      } else {
+        els.backendDot.className = 'ws-dot is-connecting';
+        els.backendStatusTitle.textContent = 'Reconectando WS...';
+        els.backendStatusSub.textContent = getApiBase();
+      }
+      els.modeBadge.className = state.mockMode ? 'live-pill is-mock' : 'live-pill';
+      els.modeBadgeText.textContent = state.mockMode ? 'Modo Simulação (Demo)' : 'ElevenLabs Real-Time';
+    }
+
+    function populateWorkspaceFilter() {
+      const cur = state.workspaceFilter;
+      els.workspaceFilterSelect.innerHTML = `<option value="all">Todos os workspaces (${state.workspaces.length})</option>` +
+        state.workspaces.map((w) => `<option value="${escapeHTML(w.id)}">${escapeHTML(w.name)}</option>`).join('');
+      if ([...els.workspaceFilterSelect.options].some((o) => o.value === cur)) els.workspaceFilterSelect.value = cur;
+      // Com um único workspace o filtro não tem o que filtrar: some para dar espaço à busca
+      els.workspaceFilterSelect.style.display = state.workspaces.length > 1 ? '' : 'none';
+    }
+
+    function populateAgentFilter() {
+      const cur = state.agentFilter;
+      const names = Array.from(new Set(state.conversations.map((c) => c.agentName || c.agentId).filter(Boolean)));
+      els.agentSelect.innerHTML = `<option value="all">Todos os agentes (${names.length})</option>` +
+        names.map((n) => `<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join('');
+      if ([...els.agentSelect.options].some((o) => o.value === cur)) els.agentSelect.value = cur;
+    }
+
+    function renderWorkspaceErrors() {
+      if (!state.workspaceErrors.length || state.view === 'settings') {
+        els.wsErrorsBanner.classList.remove('is-visible');
+        return;
+      }
+      els.wsErrorsBanner.classList.add('is-visible');
+      // Limite de requisições é temporário: não adianta mandar o operador para Configurações
+      els.gotoSettingsFromError.style.display = state.workspaceErrors.every((e) => /\b429\b/.test(String(e.error))) ? 'none' : '';
+      els.wsErrorsText.innerHTML = state.workspaceErrors.map((e) => `<strong>${escapeHTML(e.workspaceName)}:</strong> <span title="${escapeHTML(String(e.error || '').slice(0, 300))}">${escapeHTML(friendlyStreamError(e.error))}</span>`).join(' · ');
+    }
+
+    function getFilteredConversations() {
+      const q = state.search.trim().toLowerCase();
+      return state.conversations.filter((c) => {
+        const key = convKey(c.workspaceId, c.conversationId);
+        const st = getStream(key);
+        const stale = isStaleConversation(c);
+        if (state.workspaceFilter !== 'all' && c.workspaceId !== state.workspaceFilter) return false;
+        const ag = c.agentName || c.agentId || '';
+        if (state.agentFilter !== 'all' && ag !== state.agentFilter) return false;
+        if (state.filter === 'recent' && stale) return false;
+        if (state.filter === 'stale' && !stale) return false;
+        if (state.filter === 'observing' && state.observingKey !== key) return false;
+        if (state.filter === 'takeover' && !st.takeover) return false;
+        if (q) {
+          const hay = `${c.conversationId} ${ag} ${c.workspaceName} ${c.callerNumber || ''} ${st.lastText}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderAllDynamicViews() {
+      const total = state.conversations.length;
+      const recentCount = state.conversations.filter((c) => !isStaleConversation(c)).length;
+      const staleCount = total - recentCount;
+      let takeoverCount = 0;
+      const latencies = [];
+      for (const c of state.conversations) {
+        const st = getStream(convKey(c.workspaceId, c.conversationId));
+        if (st.takeover) takeoverCount++;
+        if (typeof st.llmLatencyMs === 'number') latencies.push(st.llmLatencyMs);
+      }
+
+      document.getElementById('navCountLive').textContent = recentCount;
+      const navTakeover = document.getElementById('navCountTakeover');
+      navTakeover.textContent = takeoverCount;
+      // Destaque de alerta só quando há algo a tratar (zero não é alarme)
+      navTakeover.classList.toggle('is-accent', takeoverCount > 0);
+      navTakeover.classList.toggle('is-zero', takeoverCount === 0);
+      els.kpiTakeoverBtn.classList.toggle('is-alert', takeoverCount > 0);
+      document.getElementById('kpiOnline').textContent = recentCount;
+      document.getElementById('kpiTakeover').textContent = takeoverCount;
+      document.getElementById('kpiLatency').innerHTML = latencies.length
+        ? `${Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)}<small>ms</small>` : '--';
+
+      document.getElementById('cntRecent').textContent = recentCount;
+      document.getElementById('cntStale').textContent = staleCount;
+      document.getElementById('cntAll').textContent = total;
+      document.getElementById('cntObserving').textContent = state.observingKey ? 1 : 0;
+      document.getElementById('cntTakeover').textContent = takeoverCount;
+
+      renderLiveCalls();
+      if (state.view === 'takeover') renderTakeoverView();
+      if (state.view === 'agents') renderAgentsView();
+      if (state.view === 'history') renderHistoryView();
+      renderDock();
+      if (drawerOpen && state.selectedKey) renderDrawer();
+    }
+
+    function filtersAreNarrowing() {
+      return Boolean(state.search.trim()) || state.workspaceFilter !== 'all' || state.agentFilter !== 'all';
+    }
+    function setFilter(filter) {
+      state.filter = filter;
+      document.querySelectorAll('.seg-btn').forEach((b) => {
+        const on = b.dataset.filter === filter;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      renderLiveCalls();
+    }
+    function updateResultsHint(shown) {
+      const hint = document.getElementById('resultsHint');
+      const visible = state.view === 'live' && state.backendOnline && filtersAreNarrowing();
+      hint.classList.toggle('is-visible', visible);
+      if (visible) document.getElementById('resultsHintText').textContent = `Mostrando ${plural(shown, 'conversa', 'conversas')} com os filtros aplicados.`;
+    }
+
+    function renderLiveCalls() {
+      if (!state.backendOnline) {
+        updateResultsHint(0);
+        els.viewLive._lastHTML = null;
+        els.viewLive.innerHTML = `
+          <div class="white-card" style="grid-column: 1 / -1; text-align:center; padding: 48px 24px;">
+            <strong style="color: var(--navy); font-size: 16px;">Aguardando conexão com o backend Golang (${escapeHTML(getApiBase())})</strong>
+            <p style="margin: 8px 0 16px; color: var(--text-secondary); font-size: 13.5px;">Inicie o servidor Go (<code>inexx-monitor.exe</code>) ou ajuste a URL em <strong>Configurações</strong>.</p>
+            <button class="btn-primary-orange tactile" data-action="goto-settings">Abrir Configurações</button>
+          </div>`;
+        return;
+      }
+
+      const items = getFilteredConversations();
+      updateResultsHint(items.length);
+      if (!items.length) {
+        const staleCount = state.conversations.filter(isStaleConversation).length;
+        const narrowing = filtersAreNarrowing();
+        const emptyTitle = narrowing ? 'Nenhuma conversa corresponde à busca ou aos filtros'
+          : state.filter === 'recent' ? 'Nenhuma chamada ao vivo neste momento'
+          : state.filter === 'stale' ? 'Nenhuma sessão travada há mais de 2 horas'
+          : state.filter === 'observing' ? 'Você não está observando nenhuma conversa'
+          : state.filter === 'takeover' ? 'Nenhuma conversa em takeover humano'
+          : 'Nenhuma conversa em andamento';
+        const emptyBody = narrowing ? 'Confira o texto digitado ou limpe os filtros para ver todas as conversas.'
+          : state.filter === 'recent' && staleCount > 0 ? `Há ${plural(staleCount, 'sessão antiga', 'sessões antigas')} ainda marcada(s) como em andamento na aba <strong>Travadas +2h</strong>. Novas chamadas aparecem aqui automaticamente.`
+          : state.filter === 'observing' ? 'Clique em <strong>Observar</strong> em um card para fixar a conversa na barra inferior.'
+          : state.filter === 'takeover' ? 'Abra uma conversa e use <strong>Assumir</strong> para atender como operador humano.'
+          : !state.workspaces.length ? 'Conecte um workspace da ElevenLabs em Configurações para começar.'
+          : 'Novas chamadas aparecem aqui automaticamente. Conversas encerradas ficam no Histórico.';
+        setHTMLIfChanged(els.viewLive, `
+          <div class="white-card" style="grid-column: 1 / -1; text-align:center; padding: 44px 24px;">
+            <strong style="color: var(--navy); font-size: 16px;">${emptyTitle}</strong>
+            <p style="margin: 8px 0 16px; color: var(--text-secondary); font-size: 13px;">${emptyBody}</p>
+            <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+              ${narrowing ? '<button class="btn-primary-orange tactile" data-action="clear-filters">Limpar filtros</button>' : ''}
+              ${!narrowing && state.filter === 'recent' && staleCount > 0 ? `<button class="btn-ghost tactile" data-switch-filter="stale">Ver ${plural(staleCount, 'travada', 'travadas')}</button>` : ''}
+              ${!narrowing && state.filter !== 'recent' ? '<button class="btn-ghost tactile" data-switch-filter="recent">Voltar para Ao vivo</button>' : ''}
+              ${!narrowing && !state.workspaces.length ? '<button class="btn-primary-orange tactile" data-action="goto-settings">Abrir Configurações</button>' : ''}
+              ${!narrowing && state.workspaces.length && state.filter === 'recent' ? '<button class="btn-ghost tactile" data-action="goto-history">Ver Histórico</button>' : ''}
+            </div>
+          </div>`);
+        return;
+      }
+
+      reconcileKeyed(els.viewLive, items.map((c) => {
+        const key = convKey(c.workspaceId, c.conversationId);
+        const st = getStream(key);
+        const stale = isStaleConversation(c);
+        const isObserving = state.observingKey === key;
+        const isError = st.wsStatus === 'error';
+        const lastTool = st.tools[0];
+        const cardClass = [
+          'call-card',
+          st.takeover ? 'is-takeover' : '',
+          isError ? 'is-error' : '',
+          isObserving ? 'is-observing' : ''
+        ].filter(Boolean).join(' ');
+
+        const titleDisplay = c.callerNumber ? formatPhonePretty(c.callerNumber) : (c.agentName || c.agentId);
+        const subDisplay = c.callerNumber
+          ? `${c.agentName || c.agentId} · ${directionLabel(c.direction || 'inbound')}${c.agentNumber ? ` no ${c.agentNumber}` : ''}`
+          : `${directionLabel(c.direction) || 'Stream'} · ${sourceLabel(c.source || 'elevenlabs')}`;
+
+        const speakerTitle = st.lastSpeaker === 'user' ? 'Cliente falou por último' : st.lastSpeaker === 'agent' ? 'Agente falou por último' : 'Aguardando falas';
+        const previewHtml = st.lastText
+          ? formatMessageWithTags(st.lastText)
+          : (stale ? 'Sessão antiga que continua marcada como em andamento na ElevenLabs.'
+            : isError ? 'Sem transcrição em tempo real: o stream desta conversa não conectou.'
+            : (st.streamReady ? 'Stream conectado · aguardando a próxima fala…' : 'Conectando ao stream da conversa…'));
+        const whDotClass = st.wsStatus === 'open' ? 'open' : st.wsStatus === 'error' ? 'error' : 'connecting';
+        const eventCount = st.events.length || c.messageCount || 0;
+
+        const html = `
+          <article class="${cardClass}" data-key="${escapeHTML(key)}" tabindex="0">
+            ${st.takeover ? `
+              <div class="card-alert-banner">
+                <span>Takeover humano ativo · IA pausada</span>
+                <button class="btn-observe tactile" style="height:26px; font-size:11px;" data-action="disable-takeover" data-key="${escapeHTML(key)}">Devolver à IA</button>
+              </div>
+            ` : ''}
+            ${isError ? `
+              <div class="card-alert-banner is-error" title="${escapeHTML(String(st.wsDetail || '').slice(0, 300))}">
+                <span>${escapeHTML(friendlyStreamError(st.wsDetail))}</span>
+                <button class="btn-observe tactile" style="height:26px; font-size:11px;" data-action="retry-stream" data-key="${escapeHTML(key)}">Tentar novamente</button>
+              </div>
+            ` : ''}
+
+            <div class="card-body">
+              <div class="card-head">
+                <div style="min-width:0;">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span class="ws-chip" title="${escapeHTML(c.workspaceName)}">
+                      <span class="ws-chip-dot" style="background:${escapeHTML(c.workspaceColor || '#142B4A')};"></span>
+                      <span>${escapeHTML(c.workspaceName)}</span>
+                    </span>
+                    ${c.environment ? `<span class="env-chip">${escapeHTML(c.environment)}</span>` : ''}
+                  </div>
+                  <h2 class="caller-name">${escapeHTML(titleDisplay)}</h2>
+                  <div class="caller-sub">${escapeHTML(subDisplay)}</div>
+                  <div class="conv-id-mono" title="ID da conversa na ElevenLabs">${escapeHTML(c.conversationId)}</div>
+                </div>
+                <div class="timer-agent">
+                  <span class="timer-badge ${stale ? 'is-stale' : ''}" data-start-unix="${c.startTimeUnixSecs}" title="${stale ? 'Sessão aberta há mais de 2 horas' : 'Duração da chamada'}"></span>
+                  <span style="font-size:11px; color:var(--text-muted);">${plural(eventCount, 'evento', 'eventos')}</span>
+                </div>
+              </div>
+
+              <div class="voice-bar ${st.lastSpeaker === 'user' ? 'is-user' : ''}">
+                <div class="voice-left">
+                  <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+                  <span>${speakerTitle}</span>
+                </div>
+                <span class="latency-chip" title="${st.llmLatencyMs != null ? 'Latência do LLM' : `Canal: ${escapeHTML(c.source || 'SIP')}`}">${st.llmLatencyMs != null ? `${st.llmLatencyMs}ms` : escapeHTML(sourceLabel(c.source))}</span>
+              </div>
+
+              <div class="transcript-box">
+                <p class="utterance"><strong>${st.lastSpeaker === 'user' ? 'Cliente' : st.lastSpeaker === 'agent' ? 'Agente' : 'Status'}</strong> — ${previewHtml}</p>
+              </div>
+            </div>
+
+            <div class="card-footer">
+              <span class="webhook-status" title="${escapeHTML(lastTool ? `Última ferramenta: ${lastTool.tool_name}` : `Stream /monitor: ${st.wsStatus}`)}">
+                <span class="wh-dot ${whDotClass}"></span>
+                <span style="overflow:hidden; text-overflow:ellipsis;">${escapeHTML(lastTool ? `${lastTool.tool_name} (${lastTool.execution_time_ms ?? 0}ms)` : streamStatusLabel(st.wsStatus))}</span>
+              </span>
+              <span class="card-footer-actions">
+                <span class="card-open-hint" aria-hidden="true">Ver conversa ›</span>
+                <button class="btn-observe tactile ${isObserving ? 'is-active' : ''}" data-action="observe" data-key="${escapeHTML(key)}" aria-pressed="${isObserving}" title="${isObserving ? 'Parar de observar' : 'Fixa a conversa na barra inferior para acompanhar e enviar comandos'}">
+                  <span>${isObserving ? 'Observando' : 'Observar'}</span>
+                </button>
+              </span>
+            </div>
+          </article>`;
+        return { key, html };
+      }));
+      updateTimers();
+    }
+
+    function updateTimers() {
+      document.querySelectorAll('[data-start-unix]').forEach((el) => {
+        const txt = formatHumanDuration(Number(el.dataset.startUnix));
+        if (el.textContent !== txt) el.textContent = txt;
+      });
+    }
+
+    function renderTakeoverView() {
+      const items = state.conversations.filter((c) => getStream(convKey(c.workspaceId, c.conversationId)).takeover);
+      if (!items.length) {
+        setHTMLIfChanged(els.viewTakeover, `<div class="white-card" style="text-align:center; padding:44px 24px;"><strong style="color:var(--navy); font-size:16px;">Nenhuma conversa em takeover humano</strong><p style="margin:8px 0 16px; font-size:13px; color:var(--text-secondary);">Para assumir um atendimento, abra uma conversa ao vivo, clique em <strong>Observar</strong> e depois em <strong>Assumir</strong>. A IA fica pausada até você devolver.</p><button class="btn-ghost tactile" data-action="goto-live">Ir para Ao Vivo</button></div>`);
+        return;
+      }
+      setHTMLIfChanged(els.viewTakeover, `<div class="cards-2col">${items.map((c) => {
+        const key = convKey(c.workspaceId, c.conversationId);
+        const st = getStream(key);
+        return `
+          <div class="white-card" style="border-color:var(--accent-border);">
+            <div style="display:flex; justify-content:space-between; gap:10px;">
+              <div>
+                <span class="ws-chip"><span class="ws-chip-dot" style="background:${escapeHTML(c.workspaceColor)};"></span>${escapeHTML(c.workspaceName)}</span>
+                <h3 class="caller-name" style="margin-top:8px;">${escapeHTML(c.callerNumber ? formatPhonePretty(c.callerNumber) : (c.agentName || c.agentId))}</h3>
+                <div class="conv-id-mono">${escapeHTML(c.conversationId)}</div>
+              </div>
+              <span class="timer-badge" data-start-unix="${c.startTimeUnixSecs}"></span>
+            </div>
+            <p style="font-size:13px; color:var(--text-secondary); margin:12px 0;">${formatMessageWithTags(st.lastText)}</p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn-navy tactile" data-action="open" data-key="${escapeHTML(key)}">Ver conversa</button>
+              <button class="btn-ghost tactile" data-action="disable-takeover" data-key="${escapeHTML(key)}">Devolver à IA</button>
+            </div>
+          </div>`;
+      }).join('')}</div>`);
+      updateTimers();
+    }
+
+    function renderAgentsView() {
+      if (!state.agents.length) {
+        setHTMLIfChanged(els.viewAgents, state.agentsErrors.length
+          ? loadErrorCard(state.agentsErrors, 'a lista de agentes')
+          : `<div class="white-card" style="text-align:center; padding:44px; color:var(--text-secondary); font-size:13.5px;">Nenhum agente encontrado nos workspaces conectados.</div>`);
+        return;
+      }
+      setHTMLIfChanged(els.viewAgents, `${loadErrorCard(state.agentsErrors, 'a lista de agentes')}<div class="cards-3col">${state.agents.map((ag) => {
+        const liveCount = state.conversations.filter((c) => !isStaleConversation(c) && (c.agentId === ag.agentId || (c.agentName && c.agentName === ag.name))).length;
+        return `
+        <div class="white-card">
+          <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+            <div class="agent-avatar">${escapeHTML((ag.name || 'AG').slice(0, 2).toUpperCase())}</div>
+            <div style="min-width:0;">
+              <h3 class="caller-name" style="margin:0;">${escapeHTML(ag.name)}</h3>
+              <div class="conv-id-mono" style="margin-top:2px; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(ag.agentId)}</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <span class="ws-chip"><span class="ws-chip-dot" style="background:${escapeHTML(ag.workspaceColor || '#142B4A')};"></span>${escapeHTML(ag.workspaceName)}</span>
+            <span class="live-pill ${liveCount ? '' : 'is-neutral'}">${liveCount ? `${plural(liveCount, 'chamada', 'chamadas')} ao vivo` : 'Sem chamadas agora'}</span>
+          </div>
+        </div>`; }).join('')}</div>`);
+    }
+
+    function renderHistoryView() {
+      if (!state.history.length) {
+        setHTMLIfChanged(els.viewHistory, state.historyErrors.length
+          ? loadErrorCard(state.historyErrors, 'o histórico')
+          : `<div class="white-card" style="text-align:center; padding:44px; color:var(--text-secondary); font-size:13.5px;">Nenhuma conversa encerrada encontrada.</div>`);
+        return;
+      }
+      setHTMLIfChanged(els.viewHistory, `${loadErrorCard(state.historyErrors, 'o histórico')}
+        <div class="history-table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr><th>Workspace</th><th>Data / Hora</th><th>Conversa</th><th>Agente</th><th>Duração</th><th>Mensagens</th><th>Resultado</th></tr>
+            </thead>
+            <tbody>
+              ${state.history.map((h) => {
+                const dt = h.startTimeUnixSecs ? new Date(h.startTimeUnixSecs * 1000).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '--';
+                return `
+                  <tr tabindex="0" title="Abrir transcrição e detalhes" data-history-ws="${escapeHTML(h.workspaceId)}" data-history-id="${escapeHTML(h.conversationId)}">
+                    <td><span class="ws-chip"><span class="ws-chip-dot" style="background:${escapeHTML(h.workspaceColor || '#142B4A')};"></span>${escapeHTML(h.workspaceName)}</span></td>
+                    <td>${escapeHTML(dt)}</td>
+                    <td style="font-family:var(--font-mono); color:var(--navy); font-weight:600;">${escapeHTML(h.conversationId)}</td>
+                    <td>${escapeHTML(h.agentName || h.agentId)}</td>
+                    <td style="font-family:var(--font-mono);">${formatSecs(h.callDurationSecs)}</td>
+                    <td>${h.messageCount ?? 0}</td>
+                    <td><span class="wh-status-pill ${resultClass(h.callSuccessful || h.status)}">${escapeHTML(resultLabel(h.callSuccessful || h.status))}</span></td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`);
+    }
+
+    function renderSettings() {
+      const savedUrl = getApiBase();
+      els.viewSettings.innerHTML = `
+        <div class="settings-grid">
+          <div class="white-card">
+            <h2 class="page-title" style="font-size:17px;">Adicionar Workspace ElevenLabs</h2>
+            <p style="margin:4px 0 16px; font-size:12.5px; color:var(--text-secondary);">Cole a chave de API (<code>xi-api-key</code>) de cada workspace para consolidar tudo em um só lugar.</p>
+            <form id="addWorkspaceForm">
+              <div class="form-field">
+                <label class="form-label" for="wsNameInput">Nome do Workspace (opcional)</label>
+                <input class="form-input" id="wsNameInput" placeholder="Ex.: GEAP Saúde · Produção" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="wsKeyInput">Chave de API da ElevenLabs (xi-api-key) *</label>
+                <input class="form-input" id="wsKeyInput" type="password" required placeholder="sk_..." autocomplete="off" />
+                <span class="form-help">Requer permissão <code>ElevenAgents: Escrita</code> e papel <code>EDITOR</code> no workspace.</span>
+              </div>
+              <div class="form-field">
+                <label class="form-label">Cor de identificação</label>
+                <div class="color-swatches">
+                  ${['#142B4A', '#F58220', '#0EA5E9', '#059669', '#7C3AED', '#DB2777'].map((col) => `
+                    <button type="button" class="swatch-btn tactile ${state.newWsColor === col ? 'is-selected' : ''}" data-swatch="${col}" style="background:${col};"></button>
+                  `).join('')}
+                </div>
+              </div>
+              <button type="submit" class="btn-primary-orange tactile" style="width:100%; justify-content:center; height:40px;" ${state.addingWorkspace ? 'disabled' : ''}>
+                ${state.addingWorkspace ? 'Validando na ElevenLabs...' : 'Conectar Workspace'}
+              </button>
+            </form>
+
+            <hr style="border:none; border-top:1px solid var(--border-subtle); margin:20px 0;" />
+            <h3 class="inspector-section-title">Ambiente & Testes</h3>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; border-radius:12px; background:var(--bg-canvas); margin-bottom:12px;">
+              <div>
+                <strong style="font-size:13px; color:var(--navy);">Modo Simulação (Demo)</strong>
+                <div style="font-size:11.5px; color:var(--text-secondary);">Conversas mock para testar os 6 comandos WS</div>
+              </div>
+              <button type="button" class="btn-navy tactile" id="toggleMockBtn" style="background:${state.mockMode ? 'var(--accent)' : 'var(--navy)'};">
+                ${state.mockMode ? 'Ativo' : 'Ativar'}
+              </button>
+            </div>
+            <div class="form-field" style="margin-bottom:0;">
+              <label class="form-label" for="backendUrlInput">URL do Backend Go</label>
+              <div class="cmd-row">
+                <input class="cmd-input" id="backendUrlInput" value="${escapeHTML(savedUrl)}" />
+                <button type="button" class="btn-ghost tactile" id="saveBackendUrlBtn">Aplicar</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:16px;">
+            <div class="white-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h2 class="page-title" style="font-size:17px;">Workspaces Conectados (${state.workspaces.length})</h2>
+                <button class="btn-ghost tactile" id="refreshWsBtn">Atualizar</button>
+              </div>
+              <div class="ws-list">
+                ${state.workspaces.length ? state.workspaces.map((w) => {
+                  const isMock = String(w.id).startsWith('ws_mock_');
+                  return `
+                    <div class="ws-item">
+                      <div class="ws-item-top">
+                        <div>
+                          <div style="display:flex; align-items:center; gap:8px;">
+                            <span style="width:10px; height:10px; border-radius:50%; background:${escapeHTML(w.color || '#142B4A')};"></span>
+                            <strong style="font-size:15px; color:var(--navy);">${escapeHTML(w.name)}</strong>
+                            <span class="ws-badge-status ${escapeHTML(w.lastStatus || 'untested')}" title="Status: ${escapeHTML(w.lastStatus || 'untested')}">${escapeHTML(workspaceStatusLabel(w.lastStatus))}</span>
+                            ${w.enabled === false ? '<span class="ws-badge-status untested">Pausado</span>' : ''}
+                          </div>
+                          <div style="font-family:var(--font-mono); font-size:12px; color:var(--text-muted); margin-top:4px;">
+                            Chave: ${escapeHTML(w.maskedKey)} · Agentes: ${w.agentCount ?? 0} ${w.tier ? `· Plano: ${escapeHTML(w.tier)}` : ''}
+                          </div>
+                        </div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                          ${!isMock ? `
+                            <button class="btn-ghost tactile" data-ws-action="test" data-ws-id="${escapeHTML(w.id)}" title="Valida a chave de API na ElevenLabs">Testar</button>
+                            <button class="btn-ghost tactile" data-ws-action="toggle" data-ws-id="${escapeHTML(w.id)}" data-ws-enabled="${w.enabled}" title="${w.enabled ? 'Para de monitorar este workspace sem apagar a chave' : 'Volta a monitorar este workspace'}">${w.enabled ? 'Pausar' : 'Ativar'}</button>
+                            <button class="btn-ghost is-danger tactile" data-ws-action="delete" data-ws-id="${escapeHTML(w.id)}" title="Apaga o workspace e a chave salva (pede confirmação)">Remover</button>
+                          ` : '<span style="font-size:11.5px; color:var(--text-muted); padding:6px;">Workspace Demo</span>'}
+                        </div>
+                      </div>
+                      ${w.lastError ? `<div style="padding:8px 10px; border-radius:10px; background:var(--danger-bg); color:var(--danger); font-size:12px;">${escapeHTML(w.lastError)}</div>` : ''}
+                    </div>`;
+                }).join('') : '<div style="padding:28px; text-align:center; border-radius:14px; background:var(--bg-canvas); color:var(--text-secondary);">Nenhum workspace salvo ainda.</div>'}
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderDock() {
+      if (!state.observingKey) {
+        els.listeningDock.classList.add('is-hidden');
+        dockSpring.setTarget(0);
+        return;
+      }
+      const c = state.conversations.find((x) => convKey(x.workspaceId, x.conversationId) === state.observingKey);
+      if (!c) {
+        els.listeningDock.classList.add('is-hidden');
+        dockSpring.setTarget(0);
+        return;
+      }
+      const st = getStream(state.observingKey);
+      els.listeningDock.classList.remove('is-hidden');
+      dockSpring.setTarget(1);
+
+      els.dockLabel.textContent = st.takeover ? 'Takeover humano ativo · IA pausada' : `Observando · ${streamStatusLabel(st.wsStatus)}`;
+      els.dockTitle.textContent = `${c.callerNumber ? formatPhonePretty(c.callerNumber) : (c.agentName || c.agentId)} · ${c.workspaceName}`;
+      els.dockSub.textContent = `${c.agentName || c.agentId} · ${c.conversationId} · ${formatHumanDuration(c.startTimeUnixSecs)}`;
+      els.dockTakeoverBtn.textContent = st.takeover ? 'Devolver à IA' : 'Assumir';
+      els.dockTakeoverBtn.title = st.takeover ? 'Encerra o takeover e devolve a conversa para a IA' : 'Pausa a IA e passa a conversa para o operador humano';
+    }
+
+    /* ======================================================
+       DRAWER SPLIT RENDER (INSPIRADO NA UI ELEVENLABS)
+       ====================================================== */
+    let renderedDrawerTabKey = null;
+    let drawerTimelineKey = null;
+
+    function buildUnifiedTimeline(st, detail) {
+      // Se tiver eventos ao vivo do WS, combina com transcript da API REST caso WS tenha vindo vazio (ex. histórico ou sessão antiga)
+      const items = [];
+      const restTurns = Array.isArray(detail?.transcript) ? detail.transcript : [];
+
+      if (restTurns.length > 0 && st.events.length === 0) {
+        for (let i = 0; i < restTurns.length; i++) {
+          const t = restTurns[i];
+          const timeLabel = formatSecs(t.time_in_call_secs || 0);
+          const metrics = t.conversation_turn_metrics?.metrics || {};
+          const ttsSec = metrics.convai_tts_service_ttfb?.elapsed_time;
+          const asrSec = metrics.convai_asr_ttfb?.elapsed_time;
+          const llmSec = metrics.convai_llm_service_ttfb?.elapsed_time;
+          const metricParts = [timeLabel];
+          if (typeof llmSec === 'number') metricParts.push(`LLM ${Math.round(llmSec * 1000)} ms`);
+          if (typeof ttsSec === 'number') metricParts.push(`TTS ${Math.round(ttsSec * 1000)} ms`);
+          if (typeof asrSec === 'number') metricParts.push(`ASR ${Math.round(asrSec * 1000)} ms`);
+          if (t.producing_llm && typeof llmSec !== 'number') metricParts.push(t.producing_llm);
+
+          const procName = t.agent_metadata?.workflow_node_id || t.agent_metadata?.procedure_id || '';
+
+          if (t.message) {
+            items.push({
+              kind: t.role === 'user' ? 'user' : 'agent',
+              who: t.role === 'user' ? 'Cliente' : 'Agente',
+              proc: procName,
+              text: t.message,
+              metrics: metricParts,
+              reasoning: t.reasoning || ''
+            });
+          }
+          if (Array.isArray(t.tool_calls) && t.tool_calls.length > 0) {
+            for (const tc of t.tool_calls) {
+              const resMatch = (t.tool_results || []).find((r) => r.request_id === tc.request_id);
+              items.push({
+                kind: 'tool',
+                who: tc.tool_name || 'Procedimento',
+                text: `Agente executou ${tc.tool_name || 'tool'}`,
+                toolData: { request: tc.params_as_json || tc, result: resMatch || null }
+              });
+            }
+          }
+        }
+      }
+
+      for (const ev of st.events) {
+        items.push({
+          kind: ev.kind,
+          who: ev.who,
+          text: ev.text,
+          metrics: [ev.time],
+          toolData: ev.toolData || null
+        });
+      }
+      return items;
+    }
+
+    function renderDrawer() {
+      if (!state.selectedKey) return;
+      const [workspaceId, convId] = state.selectedKey.split('::');
+      const c = state.selectedConvMeta || state.conversations.find((x) => convKey(x.workspaceId, x.conversationId) === state.selectedKey);
+      const st = getStream(state.selectedKey);
+      const det = state.drawerDetail;
+      const isLive = !det ? (c?.status === 'in-progress') : (det.status === 'in-progress');
+
+      const agentName = det?.agent_name || c?.agentName || c?.agentId || 'Agente ElevenLabs';
+      const phone = det?.metadata?.phone_call || {};
+      const wsName = c?.workspaceName || 'Workspace';
+      const wsColor = c?.workspaceColor || '#142B4A';
+
+      els.drawerWsChip.innerHTML = `<span class="ws-chip-dot" style="background:${escapeHTML(wsColor)};"></span> ${escapeHTML(wsName)}`;
+      els.drawerTitle.textContent = `Conversa com ${agentName}`;
+      els.drawerBranchBadge.textContent = det?.environment || c?.environment || (det?.branch_id ? 'Main' : 'ElevenLabs');
+      els.drawerWsStatusPill.className = `live-pill ${isLive ? (st.wsStatus === 'error' ? 'is-error' : st.wsStatus === 'open' ? '' : 'is-mock') : 'is-neutral'}`;
+      els.drawerWsStatusPill.textContent = isLive ? `Ao vivo · ${streamStatusLabel(st.wsStatus)}` : convStatusLabel(det?.status || c?.status || 'done');
+      els.drawerWsStatusPill.title = isLive ? `Stream /monitor: ${st.wsStatus}` : `Status: ${det?.status || c?.status || 'done'}`;
+
+      const startUnix = det?.metadata?.start_time_unix_secs || c?.startTimeUnixSecs;
+      const dateStr = startUnix ? new Date(startUnix * 1000).toLocaleString('pt-BR') : '';
+      els.drawerSubtitle.textContent = `${convId}${dateStr ? ` · ${dateStr}` : ''}`;
+
+      els.drawerPinDockBtn.style.display = isLive ? 'inline-flex' : 'none';
+      els.drawerPinDockBtn.classList.toggle('is-active', state.observingKey === state.selectedKey);
+      els.drawerPinDockBtn.textContent = state.observingKey === state.selectedKey ? 'Observando' : 'Observar';
+      els.drawerQuickComposer.style.display = isLive ? 'flex' : 'none';
+
+      const srcLabel = phone.type
+        ? `Conversa iniciada via Telefonia: ${phone.type === 'sip_trunking' ? 'SIP Trunk' : phone.type}${phone.external_number ? ` · Chamador ${formatPhonePretty(phone.external_number)}` : ''}`
+        : `Conversa via ${det?.metadata?.conversation_initiation_source || c?.source || 'ElevenLabs Agents'}`;
+      els.drawerSourceBanner.textContent = srcLabel;
+
+      // Timeline (esquerda)
+      const timelineItems = buildUnifiedTimeline(st, det);
+      const tl = els.drawerTimeline;
+      const firstRenderForKey = drawerTimelineKey !== state.selectedKey;
+      // Só acompanha o fim da conversa se o operador já estava no fim (não puxa a rolagem de quem está lendo)
+      const wasNearBottom = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 80;
+      if (state.drawerDetailLoading && timelineItems.length === 0) {
+        setHTMLIfChanged(tl, `<div style="padding:36px; text-align:center; color:var(--text-muted); font-size:13px;">Carregando transcrição e detalhes da conversa…</div>`);
+      } else if (timelineItems.length === 0) {
+        setHTMLIfChanged(tl, `
+          <div style="padding:36px; text-align:center; color:var(--text-muted); font-size:13px;">
+            ${st.wsStatus === 'error' ? escapeHTML(friendlyStreamError(st.wsDetail)) : (isLive ? 'Stream conectado. As falas aparecem aqui em tempo real assim que alguém falar.' : 'Esta conversa não tem transcrição disponível.')}
+          </div>`);
+      } else {
+        const openIds = Array.from(tl.querySelectorAll('.el-tool-payload.is-open, .el-reasoning-box.is-open')).map((n) => n.id);
+        const changed = setHTMLIfChanged(tl, timelineItems.map((it, i) => {
+          if (it.kind === 'tool') {
+            return `
+              <div class="el-tool-divider">
+                <div class="el-tool-divider-row">
+                  <span>⇄ ${escapeHTML(it.text)}</span>
+                  <button type="button" class="el-expand-btn tactile" data-toggle-payload="${i}">Expandir ⌄</button>
+                </div>
+                <pre class="el-tool-payload" id="tool-payload-${i}">${escapeHTML(JSON.stringify(it.toolData, null, 2))}</pre>
+              </div>`;
+          }
+          if (it.kind === 'system') {
+            return `
+              <div class="el-tool-divider" style="background:rgba(20,43,74,0.04); border-style:solid;">
+                <div class="el-tool-divider-row" style="font-weight:500; color:var(--text-secondary);">
+                  <strong>${escapeHTML(it.who)}:</strong> <span>${escapeHTML(it.text)}</span>
+                </div>
+              </div>`;
+          }
+          const avClass = it.kind === 'user' ? 'user' : it.kind === 'human' ? 'human' : 'agent';
+          const avLabel = it.kind === 'user' ? 'C' : it.kind === 'human' ? 'OP' : 'IA';
+          return `
+            <div class="el-turn">
+              <div class="el-avatar ${avClass}">${avLabel}</div>
+              <div class="el-turn-content">
+                <div class="el-turn-head">
+                  <span>${escapeHTML(it.who)}</span>
+                  ${it.proc ? `<span class="el-turn-proc">&gt; ${escapeHTML(it.proc)}</span>` : ''}
+                </div>
+                <div class="el-turn-text">${formatMessageWithTags(it.text)}</div>
+                <div class="el-turn-metrics">
+                  ${(it.metrics || []).map((m, mi) => `${mi > 0 ? '<span class="el-metric-sep">·</span>' : ''}<span>${escapeHTML(m)}</span>`).join('')}
+                  ${it.reasoning ? `<span class="el-metric-sep">·</span><button type="button" class="el-reasoning-btn" data-toggle-reason="${i}">Raciocínio ⌄</button>` : ''}
+                </div>
+                ${it.reasoning ? `<div class="el-reasoning-box" id="reason-box-${i}">${escapeHTML(it.reasoning)}</div>` : ''}
+              </div>
+            </div>`;
+        }).join(''));
+        if (changed) {
+          if (!firstRenderForKey) openIds.forEach((id) => document.getElementById(id)?.classList.add('is-open'));
+          if (isLive ? (firstRenderForKey || wasNearBottom) : false) tl.scrollTop = tl.scrollHeight;
+          else if (firstRenderForKey) tl.scrollTop = 0;
+        }
+        drawerTimelineKey = state.selectedKey;
+      }
+
+      // Coluna Direita — Abas (preserva inputs quando estiver na aba Comandos)
+      document.querySelectorAll('.drawer-tab').forEach((b) => b.classList.toggle('is-active', b.dataset.dtab === state.drawerTab));
+      const tabCacheKey = `${state.selectedKey}::${state.drawerTab}`;
+      if (state.drawerTab === 'commands' && renderedDrawerTabKey === tabCacheKey && document.getElementById('cmdContextInput')) {
+        // Atualiza apenas estados dinâmicos dos botões na aba Comandos sem destruir inputs
+        els.drawerTabBody._lastHTML = null;
+        const tBtn = document.getElementById('cmdTakeoverToggleBtn');
+        if (tBtn) tBtn.textContent = st.takeover ? 'Devolver à IA' : 'Assumir conversa';
+        const eBtn = document.getElementById('cmdEndCallBtn');
+        if (eBtn) {
+          const confirmEnd = Date.now() < st.endConfirmUntil;
+          eBtn.textContent = confirmEnd ? 'Confirmar encerramento' : 'Encerrar chamada';
+          eBtn.style.background = confirmEnd ? 'var(--danger)' : '';
+          eBtn.style.color = confirmEnd ? '#fff' : '';
+        }
+        return;
+      }
+      const tabChanged = renderedDrawerTabKey !== tabCacheKey;
+      renderedDrawerTabKey = tabCacheKey;
+      let tabHTML = '';
+
+      if (state.drawerTab === 'overview') {
+        const analysis = det?.analysis || {};
+        const meta = det?.metadata || {};
+        const durText = meta.call_duration_secs != null ? formatSecs(meta.call_duration_secs) : (c ? formatHumanDuration(c.startTimeUnixSecs) : '--');
+        const msgCount = (det?.user_message_count ?? 0) + (det?.agent_message_count ?? 0) || c?.messageCount || st.events.length;
+        const statusRaw = analysis.call_successful || det?.status || c?.status || 'in-progress';
+        const statusSuccess = resultLabel(statusRaw);
+        const statusPillClass = statusRaw === 'in-progress' ? 'running' : resultClass(statusRaw);
+        const costText = meta.cost_fiat?.amount != null ? `${meta.cost_fiat.amount.toFixed(4)} ${meta.cost_fiat.currency || 'USD'}` : (meta.cost != null ? `${meta.cost} créditos` : '--');
+
+        tabHTML = `
+          <div>
+            <h3 class="inspector-section-title">Resumo</h3>
+            <div class="summary-box">
+              ${analysis.transcript_summary
+                ? escapeHTML(analysis.transcript_summary)
+                : (isLive ? 'Conversa em andamento. O resumo automático será gerado pela ElevenLabs após o encerramento.' : 'Nenhum resumo gerado para esta conversa.')}
+            </div>
+          </div>
+
+          <div>
+            <h3 class="inspector-section-title">Metadados</h3>
+            <div class="meta-table">
+              <div class="meta-row"><span class="meta-k">ID da conversa</span><span class="meta-v mono">${escapeHTML(convId)} <button type="button" class="copy-mini-btn" data-copy-text="${escapeHTML(convId)}">Copiar</button></span></div>
+              <div class="meta-row"><span class="meta-k">Workspace</span><span class="meta-v"><span class="ws-chip-dot" style="background:${escapeHTML(wsColor)};"></span>${escapeHTML(wsName)}</span></div>
+              <div class="meta-row"><span class="meta-k">Data</span><span class="meta-v">${escapeHTML(dateStr || '--')}</span></div>
+              <div class="meta-row"><span class="meta-k">Agente</span><span class="meta-v">${escapeHTML(agentName)}</span></div>
+              <div class="meta-row"><span class="meta-k">Status</span><span class="meta-v"><span class="wh-status-pill ${statusPillClass}" title="${escapeHTML(statusRaw)}">${escapeHTML(statusSuccess)}</span></span></div>
+              <div class="meta-row"><span class="meta-k">Canal</span><span class="meta-v">${escapeHTML(phone.type ? `SIP · ${directionLabel(phone.direction || 'inbound')}` : sourceLabel(c?.source || 'ElevenLabs'))}</span></div>
+              <div class="meta-row"><span class="meta-k">Ambiente</span><span class="meta-v">${escapeHTML(det?.environment || c?.environment || 'production')}</span></div>
+              <div class="meta-row"><span class="meta-k">ID do Usuário</span><span class="meta-v mono">${escapeHTML(det?.user_id || phone.external_number || '--')}</span></div>
+              <div class="meta-row"><span class="meta-k">Duração</span><span class="meta-v">${escapeHTML(durText)}</span></div>
+              <div class="meta-row"><span class="meta-k">Mensagens</span><span class="meta-v">${escapeHTML(plural(msgCount, 'mensagem', 'mensagens'))}</span></div>
+              <div class="meta-row"><span class="meta-k">Custo</span><span class="meta-v">${escapeHTML(costText)}</span></div>
+              <div class="meta-row"><span class="meta-k">Número do chamador</span><span class="meta-v mono">${escapeHTML(phone.external_number || c?.callerNumber || '--')}</span></div>
+              <div class="meta-row"><span class="meta-k">Número do receptor</span><span class="meta-v mono">${escapeHTML(phone.agent_number || c?.agentNumber || '--')}</span></div>
+              <div class="meta-row"><span class="meta-k">SID da chamada SIP</span><span class="meta-v mono">${escapeHTML(phone.call_sid || c?.callSid || '--')}</span></div>
+            </div>
+          </div>`;
+      } else if (state.drawerTab === 'client') {
+        const dyn = det?.conversation_initiation_client_data?.dynamic_variables || {};
+        const sipDyn = det?.metadata?.phone_call?.sip_header_dynamic_variables || {};
+        const entries = [...Object.entries(dyn), ...Object.entries(sipDyn).map(([k, v]) => [`sip:${k}`, v])];
+        tabHTML = `
+          <div>
+            <h3 class="inspector-section-title">Variáveis Dinâmicas & Dados do Cliente</h3>
+            ${entries.length ? `
+              <div class="meta-table">
+                ${entries.map(([k, v]) => `<div class="meta-row"><span class="meta-k mono">${escapeHTML(k)}</span><span class="meta-v mono">${escapeHTML(typeof v === 'object' ? JSON.stringify(v) : String(v))}</span></div>`).join('')}
+              </div>` : '<div class="summary-box">Nenhuma variável dinâmica registrada nesta conversa.</div>'}
+          </div>`;
+      } else if (state.drawerTab === 'sip') {
+        const phone = det?.metadata?.phone_call;
+        tabHTML = `
+          <div>
+            <h3 class="inspector-section-title">Telefonia / SIP Trunk</h3>
+            ${phone ? `
+              <div class="meta-table">
+                ${Object.entries(phone).map(([k, v]) => `<div class="meta-row"><span class="meta-k mono">${escapeHTML(k)}</span><span class="meta-v mono">${escapeHTML(typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '--'))}</span></div>`).join('')}
+              </div>` : '<div class="summary-box">Sem metadados SIP nesta conversa (canal web ou dados ainda não disponíveis).</div>'}
+          </div>`;
+      } else if (state.drawerTab === 'analysis') {
+        const analysis = det?.analysis || {};
+        const evals = analysis.evaluation_criteria_results_list || Object.values(analysis.evaluation_criteria_results || {});
+        const dataCol = analysis.data_collection_results_list || Object.values(analysis.data_collection_results || {});
+        tabHTML = `
+          <div>
+            <h3 class="inspector-section-title">Critérios de Avaliação</h3>
+            ${evals.length ? evals.map((ev) => `
+              <div class="summary-box" style="margin-bottom:8px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                  <strong style="color:var(--navy);">${escapeHTML(ev.criteria_id || 'Critério')}</strong>
+                  <span class="wh-status-pill ${resultClass(ev.result)}">${escapeHTML(ev.result ? resultLabel(ev.result) : '--')}</span>
+                </div>
+                <div>${escapeHTML(ev.rationale || '')}</div>
+              </div>`).join('') : '<div class="summary-box">Nenhum critério avaliado ainda.</div>'}
+          </div>
+          <div>
+            <h3 class="inspector-section-title">Coleta de Dados (Data Collection)</h3>
+            ${dataCol.length ? `
+              <div class="meta-table">
+                ${dataCol.map((d) => `<div class="meta-row"><span class="meta-k">${escapeHTML(d.data_collection_id || 'Campo')}</span><span class="meta-v">${escapeHTML(String(d.value ?? '--'))}</span></div>`).join('')}
+              </div>` : '<div class="summary-box">Nenhum dado coletado registrado.</div>'}
+          </div>`;
+      } else if (state.drawerTab === 'commands') {
+        const confirmEnd = Date.now() < st.endConfirmUntil;
+        tabHTML = `
+          <div>
+            <h3 class="inspector-section-title">Comandos em tempo real</h3>
+            ${!isLive ? '<div class="summary-box" style="margin-bottom:10px;">Conversa já encerrada — os comandos só funcionam em chamadas em andamento.</div>' : ''}
+            <fieldset class="command-panel" style="margin:0; min-width:0;" ${!isLive ? 'disabled' : ''}>
+              <div class="form-field" style="margin:0;">
+                <label class="form-label" for="cmdContextInput">Instrução para a IA <span class="cmd-hint">contextual_update</span></label>
+                <form class="cmd-row" id="cmdContextForm">
+                  <input class="cmd-input" id="cmdContextInput" placeholder="Ex.: ofereça o envio por e-mail" />
+                  <button type="submit" class="btn-navy tactile">Enviar</button>
+                </form>
+                <span class="form-help">Orientação de contexto enviada ao agente durante a chamada.</span>
+              </div>
+              <div class="form-field" style="margin:0;">
+                <label class="form-label" for="cmdTransferInput">Transferir chamada <span class="cmd-hint">transfer_to_number</span></label>
+                <form class="cmd-row" id="cmdTransferForm">
+                  <input class="cmd-input" id="cmdTransferInput" inputmode="tel" placeholder="+5511999990000" />
+                  <button type="submit" class="btn-ghost tactile">Transferir</button>
+                </form>
+              </div>
+              <div class="cmd-row" style="justify-content:space-between; padding-top:10px; border-top:1px solid var(--border-subtle);">
+                <span class="form-label">Takeover humano <span class="cmd-hint">${st.takeover ? 'ativo · IA pausada' : 'pausa a IA'}</span></span>
+                <button type="button" class="btn-primary-orange tactile" id="cmdTakeoverToggleBtn" style="height:32px; font-size:12px;">
+                  ${st.takeover ? 'Devolver à IA' : 'Assumir conversa'}
+                </button>
+              </div>
+              <div class="form-field" style="margin:0;">
+                <label class="form-label" for="cmdHumanMsgInput">Falar como operador <span class="cmd-hint">send_human_message</span></label>
+                <form class="cmd-row" id="cmdHumanMsgForm">
+                  <input class="cmd-input" id="cmdHumanMsgInput" placeholder="Mensagem enviada ao cliente como operador humano" />
+                  <button type="submit" class="btn-navy tactile">Enviar</button>
+                </form>
+              </div>
+              <div class="cmd-row" style="justify-content:space-between; padding-top:10px; border-top:1px solid var(--border-subtle);">
+                <span class="form-label" style="color:var(--danger);">Encerrar chamada <span class="cmd-hint">end_call</span></span>
+                <button type="button" class="btn-ghost is-danger tactile" id="cmdEndCallBtn" style="height:32px; font-size:12px; ${confirmEnd ? 'background:var(--danger); color:#fff;' : ''}">
+                  ${confirmEnd ? 'Confirmar encerramento' : 'Encerrar chamada'}
+                </button>
+              </div>
+            </fieldset>
+          </div>`;
+      }
+      if (setHTMLIfChanged(els.drawerTabBody, tabHTML) && tabChanged) els.drawerTabBody.scrollTop = 0;
+    }
+
+    function switchView(view) {
+      state.view = view;
+      document.querySelectorAll('.nav-item').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.view === view));
+      els.viewLive.style.display = view === 'live' ? 'grid' : 'none';
+      els.liveFiltersRow.style.display = view === 'live' ? 'flex' : 'none';
+      els.viewTakeover.classList.toggle('is-visible', view === 'takeover');
+      els.viewAgents.classList.toggle('is-visible', view === 'agents');
+      els.viewHistory.classList.toggle('is-visible', view === 'history');
+      els.viewSettings.classList.toggle('is-visible', view === 'settings');
+      document.getElementById('view-cpf').classList.toggle('is-visible', view === 'cpf');
+
+      const meta = {
+        live: ['Monitoramento ao Vivo', 'Chamadas em andamento · transcrição e eventos em tempo real'],
+        takeover: ['Takeover / Chat Humano', 'Conversas assumidas por operadores humanos (IA pausada)'],
+        agents: ['Agentes ElevenLabs', 'Agentes agregados de todos os workspaces conectados'],
+        history: ['Histórico de Conversas', 'Clique em qualquer conversa para abrir transcrição, resumo, SIP e análise'],
+        settings: ['Configurações · Workspaces', 'Conecte múltiplas chaves de API da ElevenLabs em um único console'],
+        cpf: ['Consultas CPF', 'Consulta o CPF, espera o resultado do sistema e injeta elegível/inelegível na conversa']
+      }[view];
+      els.viewTitle.textContent = meta[0];
+      els.viewSubtitle.textContent = meta[1];
+      els.rail.classList.remove('is-mobile-open');
+
+      if (view === 'takeover') renderTakeoverView();
+      if (view === 'agents') { refreshAgentsAndHistory(); renderAgentsView(); }
+      if (view === 'history') { refreshAgentsAndHistory(); renderHistoryView(); }
+      if (view === 'settings') renderSettings();
+      if (view === 'cpf' && window.painelCPF) window.painelCPF.render();
+      renderWorkspaceErrors();
+      if (view === 'live') renderLiveCalls(); else updateResultsHint(0);
+      window.scrollTo({ top: 0 });
+    }
+
+    /* ======================================================
+       EVENTOS
+       ====================================================== */
+    document.querySelectorAll('.nav-item').forEach((btn) => btn.addEventListener('click', () => switchView(btn.dataset.view)));
+    els.railToggleBtn.addEventListener('click', () => {
+      state.railCollapsed = !state.railCollapsed;
+      els.rail.classList.toggle('is-collapsed', state.railCollapsed);
+      railSpring.setTarget(state.railCollapsed ? 76 : 236);
+      els.railToggleBtn.style.transform = state.railCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+    });
+    els.mobileMenuBtn.addEventListener('click', () => els.rail.classList.toggle('is-mobile-open'));
+    els.gotoSettingsFromError.addEventListener('click', () => switchView('settings'));
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setFilter(btn.dataset.filter));
+    });
+
+    els.kpiTakeoverBtn.addEventListener('click', () => {
+      switchView('live');
+      setFilter(state.filter === 'takeover' ? 'recent' : 'takeover');
+    });
+
+    function clearFilters() {
+      state.search = ''; state.workspaceFilter = 'all'; state.agentFilter = 'all';
+      els.searchInput.value = ''; els.workspaceFilterSelect.value = 'all'; els.agentSelect.value = 'all';
+      renderLiveCalls();
+    }
+    document.getElementById('clearFiltersBtn').addEventListener('click', clearFilters);
+    document.getElementById('railBackdrop').addEventListener('click', () => els.rail.classList.remove('is-mobile-open'));
+
+    // Teclado: Enter/Espaço abre o card ou a linha do histórico em foco; "/" foca a busca
+    document.addEventListener('keydown', (e) => {
+      const t = e.target;
+      if ((e.key === 'Enter' || e.key === ' ') && t.matches && t.matches('.call-card, tr[data-history-id]')) {
+        e.preventDefault();
+        t.click();
+        return;
+      }
+      if (e.key === '/' && state.view === 'live' && !drawerOpen && !(t.matches && t.matches('input, textarea, select'))) {
+        e.preventDefault();
+        els.searchInput.focus();
+      }
+    });
+
+    els.workspaceFilterSelect.addEventListener('change', (e) => { state.workspaceFilter = e.target.value; renderLiveCalls(); });
+    els.agentSelect.addEventListener('change', (e) => { state.agentFilter = e.target.value; renderLiveCalls(); });
+    els.searchInput.addEventListener('input', (e) => { state.search = e.target.value; renderLiveCalls(); });
+
+    els.drawerQuickMode.addEventListener('change', () => {
+      els.drawerQuickInput.placeholder = els.drawerQuickMode.value === 'human'
+        ? 'Mensagem ao cliente como operador humano…'
+        : 'Instrução de contexto para o agente de IA…';
+    });
+
+    document.addEventListener('click', async (e) => {
+      const switchFilterBtn = e.target.closest('[data-switch-filter]');
+      if (switchFilterBtn) {
+        setFilter(switchFilterBtn.dataset.switchFilter);
+        return;
+      }
+
+      const dtab = e.target.closest('.drawer-tab');
+      if (dtab) {
+        state.drawerTab = dtab.dataset.dtab;
+        renderedDrawerTabKey = null;
+        renderDrawer();
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-copy-text]');
+      if (copyBtn) {
+        await navigator.clipboard?.writeText(copyBtn.dataset.copyText).catch(() => {});
+        showToast(`Copiado: ${copyBtn.dataset.copyText}`);
+        return;
+      }
+
+      const togglePayload = e.target.closest('[data-toggle-payload]');
+      if (togglePayload) {
+        const el = document.getElementById(`tool-payload-${togglePayload.dataset.togglePayload}`);
+        if (el) el.classList.toggle('is-open');
+        return;
+      }
+
+      const toggleReason = e.target.closest('[data-toggle-reason]');
+      if (toggleReason) {
+        const el = document.getElementById(`reason-box-${toggleReason.dataset.toggleReason}`);
+        if (el) el.classList.toggle('is-open');
+        return;
+      }
+
+      const actionEl = e.target.closest('[data-action]');
+      if (actionEl) {
+        e.stopPropagation();
+        const act = actionEl.dataset.action, key = actionEl.dataset.key;
+        if (act === 'goto-settings') { switchView('settings'); return; }
+        if (act === 'goto-history') { switchView('history'); return; }
+        if (act === 'goto-live') { switchView('live'); return; }
+        if (act === 'reload-lists') {
+          actionEl.disabled = true; actionEl.textContent = 'Atualizando…';
+          await refreshAgentsAndHistory();
+          if (actionEl.isConnected) { actionEl.disabled = false; actionEl.textContent = 'Tentar novamente'; }
+          return;
+        }
+        if (act === 'clear-filters') { clearFilters(); return; }
+        if (act === 'observe') {
+          state.observingKey = state.observingKey === key ? null : key;
+          if (state.observingKey) ensureSubscribed(state.observingKey);
+          renderAllDynamicViews();
+          return;
+        }
+        if (act === 'open') { openDrawer(key); return; }
+        if (act === 'retry-stream') {
+          // O backend descarta a assinatura quando o stream falha; reenviar "subscribe" abre uma nova tentativa
+          const [workspaceId, conversationId] = key.split('::');
+          if (!supervisorWS || supervisorWS.readyState !== WebSocket.OPEN) { showToast('Sem conexão com o servidor. Aguarde a reconexão.'); return; }
+          const st = getStream(key);
+          st.wsStatus = 'connecting'; st.wsDetail = '';
+          state.subscribedKeys.add(key);
+          supervisorWS.send(JSON.stringify({ type: 'subscribe', subscriptions: [{ workspaceId, conversationId }] }));
+          renderAllDynamicViews();
+          return;
+        }
+        if (act === 'disable-takeover') { sendControlCommand(key, { command_type: 'disable_human_takeover' }); return; }
+      }
+
+      const swatch = e.target.closest('[data-swatch]');
+      if (swatch) {
+        state.newWsColor = swatch.dataset.swatch;
+        document.querySelectorAll('.swatch-btn').forEach((b) => b.classList.toggle('is-selected', b === swatch));
+        return;
+      }
+
+      const wsBtn = e.target.closest('[data-ws-action]');
+      if (wsBtn) {
+        const wsId = wsBtn.dataset.wsId, wsAct = wsBtn.dataset.wsAction;
+        try {
+          if (wsAct === 'test') {
+            wsBtn.disabled = true; wsBtn.textContent = 'Testando...';
+            const res = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/test`, { method: 'POST' });
+            showToast(`Workspace testado: ${res.check?.status || res.workspace?.lastStatus || 'ok'}`);
+          } else if (wsAct === 'toggle') {
+            const cur = wsBtn.dataset.wsEnabled === 'true';
+            await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}`, { method: 'PATCH', body: JSON.stringify({ enabled: !cur }) });
+            showToast(cur ? 'Workspace pausado.' : 'Workspace reativado.');
+          } else if (wsAct === 'delete') {
+            // Remoção em dois cliques, igual ao encerramento de chamada
+            if (!(Number(wsBtn.dataset.confirmUntil) > Date.now())) {
+              wsBtn.dataset.confirmUntil = String(Date.now() + 4000);
+              wsBtn.textContent = 'Confirmar remoção?';
+              wsBtn.style.background = 'var(--danger)'; wsBtn.style.color = '#fff';
+              setTimeout(() => {
+                if (!wsBtn.isConnected) return;
+                wsBtn.dataset.confirmUntil = '0';
+                wsBtn.textContent = 'Remover'; wsBtn.style.background = ''; wsBtn.style.color = '';
+              }, 4000);
+              showToast('Clique em "Confirmar remoção?" em até 4s para apagar o workspace.');
+              return;
+            }
+            await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}`, { method: 'DELETE' });
+            showToast('Workspace removido.');
+          }
+          await refreshWorkspaces();
+          await refreshActiveConversations();
+          await refreshAgentsAndHistory();
+        } catch (err) {
+          showToast(`Erro: ${err.message}`);
+        }
+        return;
+      }
+
+      if (e.target.id === 'toggleMockBtn') {
+        try {
+          const res = await apiFetch('/api/config', { method: 'PATCH', body: JSON.stringify({ mockMode: !state.mockMode }) });
+          state.mockMode = Boolean(res.mockMode);
+          showToast(state.mockMode ? 'Modo Simulação ativado.' : 'Modo Simulação desativado.');
+          await refreshWorkspaces();
+          await refreshActiveConversations();
+          await refreshAgentsAndHistory();
+        } catch (err) { showToast(`Erro: ${err.message}`); }
+        return;
+      }
+
+      if (e.target.id === 'refreshWsBtn') {
+        await refreshWorkspaces();
+        await refreshActiveConversations();
+        showToast('Workspaces atualizados.');
+        return;
+      }
+
+      if (e.target.id === 'saveBackendUrlBtn') {
+        const val = document.getElementById('backendUrlInput').value.trim().replace(/\/$/, '');
+        if (val) {
+          localStorage.setItem('inexx_backend_url_custom', val);
+          if (supervisorWS) supervisorWS.close();
+          await bootstrap();
+          showToast(`Conectado a ${val}`);
+        }
+        return;
+      }
+
+      if (e.target.id === 'cmdTakeoverToggleBtn' && state.selectedKey) {
+        const st = getStream(state.selectedKey);
+        sendControlCommand(state.selectedKey, { command_type: st.takeover ? 'disable_human_takeover' : 'enable_human_takeover' });
+        return;
+      }
+
+      if (e.target.id === 'cmdEndCallBtn' && state.selectedKey) {
+        const st = getStream(state.selectedKey);
+        if (Date.now() < st.endConfirmUntil) {
+          st.endConfirmUntil = 0;
+          sendControlCommand(state.selectedKey, { command_type: 'end_call' });
+          renderDrawer();
+        } else {
+          st.endConfirmUntil = Date.now() + 4000;
+          renderDrawer();
+          showToast('Clique em "Confirmar encerramento" em até 4s para encerrar a chamada.');
+        }
+        return;
+      }
+
+      const histRow = e.target.closest('tr[data-history-id]');
+      if (histRow) {
+        const wsId = histRow.dataset.historyWs;
+        const cid = histRow.dataset.historyId;
+        const hObj = state.history.find((h) => h.workspaceId === wsId && h.conversationId === cid);
+        openDrawer(convKey(wsId, cid), hObj);
+        return;
+      }
+
+      const card = e.target.closest('.call-card');
+      if (card) { openDrawer(card.dataset.key); }
+    });
+
+    document.addEventListener('submit', async (e) => {
+      if (e.target.id === 'addWorkspaceForm') {
+        e.preventDefault();
+        const name = document.getElementById('wsNameInput').value.trim();
+        const apiKey = document.getElementById('wsKeyInput').value.trim();
+        if (!apiKey) return;
+        state.addingWorkspace = true; renderSettings();
+        try {
+          const res = await apiFetch('/api/workspaces', { method: 'POST', body: JSON.stringify({ name, apiKey, color: state.newWsColor }) });
+          showToast(`Workspace "${res.workspace.name}" conectado (${res.workspace.lastStatus}).`);
+          await refreshWorkspaces();
+          await refreshActiveConversations();
+          await refreshAgentsAndHistory();
+        } catch (err) { showToast(`Erro: ${err.message}`); }
+        finally { state.addingWorkspace = false; renderSettings(); }
+        return;
+      }
+
+      if (e.target.id === 'dockContextForm') {
+        e.preventDefault();
+        const text = els.dockContextInput.value.trim();
+        if (!text || !state.observingKey) return;
+        if (sendControlCommand(state.observingKey, { command_type: 'contextual_update', parameters: { contextual_update: text } })) els.dockContextInput.value = '';
+        return;
+      }
+
+      if (e.target.id === 'drawerQuickComposer' && state.selectedKey) {
+        e.preventDefault();
+        const text = els.drawerQuickInput.value.trim();
+        if (!text) return;
+        const cmd = els.drawerQuickMode.value === 'human'
+          ? { command_type: 'send_human_message', parameters: { text } }
+          : { command_type: 'contextual_update', parameters: { contextual_update: text } };
+        if (sendControlCommand(state.selectedKey, cmd)) els.drawerQuickInput.value = '';
+        return;
+      }
+
+      if (e.target.id === 'cmdContextForm' && state.selectedKey) {
+        e.preventDefault();
+        const input = document.getElementById('cmdContextInput'), text = input.value.trim();
+        if (text && sendControlCommand(state.selectedKey, { command_type: 'contextual_update', parameters: { contextual_update: text } })) input.value = '';
+        return;
+      }
+      if (e.target.id === 'cmdTransferForm' && state.selectedKey) {
+        e.preventDefault();
+        const input = document.getElementById('cmdTransferInput'), phone = input.value.trim();
+        if (phone && sendControlCommand(state.selectedKey, { command_type: 'transfer_to_number', parameters: { phone_number: phone } })) input.value = '';
+        return;
+      }
+      if (e.target.id === 'cmdHumanMsgForm' && state.selectedKey) {
+        e.preventDefault();
+        const input = document.getElementById('cmdHumanMsgInput'), text = input.value.trim();
+        if (text && sendControlCommand(state.selectedKey, { command_type: 'send_human_message', parameters: { text } })) input.value = '';
+      }
+    });
+
+    els.drawerPinDockBtn.addEventListener('click', () => {
+      if (!state.selectedKey) return;
+      state.observingKey = state.observingKey === state.selectedKey ? null : state.selectedKey;
+      if (state.observingKey) ensureSubscribed(state.observingKey);
+      renderAllDynamicViews();
+    });
+    els.drawerCopyIdBtn.addEventListener('click', async () => {
+      if (!state.selectedKey) return;
+      const [, cid] = state.selectedKey.split('::');
+      await navigator.clipboard?.writeText(cid).catch(() => {});
+      showToast(`Copiado: ${cid}`);
+    });
+
+    els.dockDetailsBtn.addEventListener('click', () => { if (state.observingKey) openDrawer(state.observingKey); });
+    els.dockTakeoverBtn.addEventListener('click', () => {
+      if (!state.observingKey) return;
+      const st = getStream(state.observingKey);
+      sendControlCommand(state.observingKey, { command_type: st.takeover ? 'disable_human_takeover' : 'enable_human_takeover' });
+    });
+    els.dockEndBtn.addEventListener('click', () => {
+      if (!state.observingKey) return;
+      const st = getStream(state.observingKey);
+      if (Date.now() < st.endConfirmUntil) {
+        st.endConfirmUntil = 0;
+        sendControlCommand(state.observingKey, { command_type: 'end_call' });
+        els.dockEndBtn.textContent = 'Encerrar';
+      } else {
+        st.endConfirmUntil = Date.now() + 4000;
+        els.dockEndBtn.textContent = 'Confirmar?';
+        setTimeout(() => { els.dockEndBtn.textContent = 'Encerrar'; }, 4000);
+        showToast('Clique em "Confirmar?" em até 4s para encerrar a chamada.');
+      }
+    });
+    els.dockExitBtn.addEventListener('click', () => { state.observingKey = null; renderAllDynamicViews(); });
+
+    els.drawerCloseBtn.addEventListener('click', () => closeDrawer(0));
+    els.drawerScrim.addEventListener('click', () => closeDrawer(0));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawerOpen) closeDrawer(0); });
+
+    setInterval(() => {
+      updateTimers();
+      if (state.observingKey) renderDock();
+    }, 1000);
+
+    drawerSpring.jumpTo(1);
+    dockSpring.jumpTo(0);
+    bootstrap();
+  </script>
+  <script src="/painel/cpf.js"></script>
+</body>
+</html>
