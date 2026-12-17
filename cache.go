@@ -51,8 +51,8 @@ func definirCache(c Cache) {
 }
 
 // validadeCache é por quanto tempo um resultado guardado é reaproveitado.
-// CACHE_VALIDADE: "30d" (padrão), "12h", "90m"... ou "sempre".
-var validadeCache = lerValidade(getenv("CACHE_VALIDADE", "30d"))
+// CACHE_VALIDADE: "sempre" (padrão), "30d", "12h", "90m"...
+var validadeCache = lerValidade(getenv("CACHE_VALIDADE", "sempre"))
 
 func lerValidade(v string) time.Duration {
 	v = strings.TrimSpace(strings.ToLower(v))
@@ -67,8 +67,8 @@ func lerValidade(v string) time.Duration {
 	if d, err := time.ParseDuration(v); err == nil && d > 0 {
 		return d
 	}
-	log.Printf("aviso: CACHE_VALIDADE %q inválida, usando 30d", v)
-	return 30 * 24 * time.Hour
+	log.Printf("aviso: CACHE_VALIDADE %q inválida, usando \"sempre\"", v)
+	return 0
 }
 
 // conectaCacheAoFundo tenta o PostgreSQL em segundo plano até conseguir: o

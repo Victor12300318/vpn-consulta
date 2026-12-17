@@ -51,14 +51,14 @@ services:
       - RESULTADO_INTERVALO=${RESULTADO_INTERVALO:-5s}
       - RESULTADO_PRAZO=${RESULTADO_PRAZO:-20m}
       # Cache das consultas: resultado guardado é reaproveitado por CACHE_VALIDADE
-      # (ex.: 30d, 12h ou "sempre").
+      # ("sempre", ou um prazo como 30d ou 12h).
       # Conexão por variáveis separadas: a senha pode ter @, : ou /.
       - PGHOST=consulta-db
       - PGDATABASE=consultas
       - PGUSER=consultas
       - PGPASSWORD=${DB_PASSWORD:-}
       - PGSSLMODE=disable
-      - CACHE_VALIDADE=${CACHE_VALIDADE:-30d}
+      - CACHE_VALIDADE=${CACHE_VALIDADE:-sempre}
       # Espera antes do callback de um resultado vindo do cache (o agente
       # precisa terminar o turno antes).
       - CACHE_ATRASO_CALLBACK=${CACHE_ATRASO_CALLBACK:-20s}

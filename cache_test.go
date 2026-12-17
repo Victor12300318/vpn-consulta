@@ -132,6 +132,9 @@ func TestCacheVencido(t *testing.T) {
 	c := usaCache(t)
 	preparaOrquestrador(t, 0)
 	c.resultados["52998224725"] = ResultadoCPF{Elegivel: true, Score: "90"}
+	antiga := validadeCache
+	validadeCache = 30 * 24 * time.Hour // o padrão é "sempre"; aqui testa um prazo
+	defer func() { validadeCache = antiga }()
 	c.em["52998224725"] = time.Now().Add(-validadeCache - time.Hour)
 
 	sis := &sistemaComResultados{antes: []string{}, depois: [][]string{{regAntigo}}}
@@ -187,7 +190,7 @@ func TestGuardavel(t *testing.T) {
 func TestLerValidade(t *testing.T) {
 	casos := map[string]time.Duration{
 		"30d": 30 * 24 * time.Hour, "7d": 7 * 24 * time.Hour, "12h": 12 * time.Hour,
-		"sempre": 0, "0": 0, "lixo": 30 * 24 * time.Hour, "-3d": 30 * 24 * time.Hour,
+		"sempre": 0, "0": 0, "lixo": 0, "-3d": 0,
 	}
 	for v, quer := range casos {
 		if got := lerValidade(v); got != quer {
