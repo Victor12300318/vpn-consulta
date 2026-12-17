@@ -38,6 +38,10 @@ services:
       # Espera do resultado quando a consulta traz conversation_id.
       - RESULTADO_INTERVALO=${RESULTADO_INTERVALO:-5s}
       - RESULTADO_PRAZO=${RESULTADO_PRAZO:-20m}
+      # Retorno por callback_url (n8n/Chatwoot): token enviado no header
+      # X-Callback-Token e, opcional, lista de hosts aceitos (separados por vírgula).
+      - CALLBACK_TOKEN=${CALLBACK_TOKEN:-}
+      - CALLBACK_HOSTS=${CALLBACK_HOSTS:-}
     volumes:
       - monitor-data:/data
     depends_on:

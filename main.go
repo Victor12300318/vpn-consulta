@@ -70,10 +70,14 @@ func main() {
 //	GET  /consultar?cpf=52998224725&telefone=11987654321
 //	POST /consultar   {"cpf": "529.982.247-25", "telefone": "(11) 98765-4321"}
 //
-// Opcional: conversation_id (e workspace_id) da conversa da ElevenLabs. Com ele,
-// depois do envio um acompanhamento espera o resultado em /api/results e injeta
-// "ELEGÍVEL"/"INELEGÍVEL" na conversa (ver orquestracao.go). A resposta não
-// espera por isso: traz o id do acompanhamento, visível no painel.
+// Opcional, para receber o resultado (ver orquestracao.go):
+//   - conversation_id (e workspace_id) da ElevenLabs: o resultado é injetado
+//     na conversa como contextual_update;
+//   - callback_url (com conversation_id e account_id do Chatwoot, por exemplo):
+//     o resultado vai por POST JSON para essa URL, ecoando os dois IDs; nada é
+//     injetado na ElevenLabs.
+//
+// A resposta não espera o resultado: traz o id do acompanhamento, visível no painel.
 //
 // CPF e telefone são validados antes de qualquer chamada ao sistema. O envio só
 // acontece se a consulta responder 200 com nome, data de nascimento e nome da mãe.
@@ -87,26 +91,26 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var cpf, telefone, convID, wsID string
+	var cpf, telefone string
+	var d Destinos
 
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
 		cpf, telefone = q.Get("cpf"), q.Get("telefone")
-		convID, wsID = q.Get("conversation_id"), q.Get("workspace_id")
+		d = Destinos{q.Get("conversation_id"), q.Get("workspace_id"), q.Get("account_id"), q.Get("callback_url")}
 	case http.MethodPost:
 		var body struct {
-			CPF            string `json:"cpf"`
-			Telefone       string `json:"telefone"`
-			ConversationID string `json:"conversation_id"`
-			WorkspaceID    string `json:"workspace_id"`
+			CPF      string `json:"cpf"`
+			Telefone string `json:"telefone"`
+			Destinos
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "corpo JSON inválido, esperado {\"cpf\": \"...\", \"telefone\": \"...\"}")
 			return
 		}
 		cpf, telefone = body.CPF, body.Telefone
-		convID, wsID = body.ConversationID, body.WorkspaceID
+		d = body.Destinos
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		writeError(w, http.StatusMethodNotAllowed, "use GET ou POST")
@@ -127,10 +131,19 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "telefone inválido: informe um celular com DDD, 11 dígitos (ex.: 11987654321)")
 		return
 	}
-	convID, wsID = strings.TrimSpace(convID), strings.TrimSpace(wsID)
-	if convID != "" && !reConversationID.MatchString(convID) {
-		writeError(w, http.StatusBadRequest, "conversation_id inválido")
-		return
+	d.ConversationID, d.WorkspaceID = strings.TrimSpace(d.ConversationID), strings.TrimSpace(d.WorkspaceID)
+	d.AccountID, d.CallbackURL = strings.TrimSpace(d.AccountID), strings.TrimSpace(d.CallbackURL)
+	for nome, v := range map[string]string{"conversation_id": d.ConversationID, "workspace_id": d.WorkspaceID, "account_id": d.AccountID} {
+		if v != "" && !reConversationID.MatchString(v) {
+			writeError(w, http.StatusBadRequest, nome+" inválido")
+			return
+		}
+	}
+	if d.CallbackURL != "" {
+		if err := validaCallback(d.CallbackURL); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	// 1) Consulta os dados do CPF.
@@ -142,7 +155,13 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	statusConsulta, corpoConsulta, err := chamaUpstream(req)
 	if err != nil {
 		log.Printf("cpf=%s erro na consulta: %v", cpf, err)
-		writeError(w, http.StatusBadGateway, "falha ao consultar o serviço (nada foi enviado): "+err.Error())
+		msg := "falha ao consultar o serviço (nada foi enviado): " + err.Error()
+		if d.algum() {
+			id := orq.criar(cpf, telefone, d, EtapaErro, msg)
+			orq.atualizar(id, "", func(a *Acompanhamento) { a.Erro = msg })
+			go orq.AvisarErro(id)
+		}
+		writeError(w, http.StatusBadGateway, msg)
 		return
 	}
 
@@ -153,16 +172,18 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		"consulta": map[string]any{"status": statusConsulta, "resposta": corpoComoJSON(corpoConsulta)},
 	}
 
-	// Com o ID da conversa, cada desfecho vira um acompanhamento visível no painel.
+	// Com destino para o resultado, cada desfecho vira um acompanhamento visível
+	// no painel; um erro já sai como status ERRO no callback, se houver.
 	acompanhamento := func(etapa, texto string) string {
-		if convID == "" {
+		if !d.algum() {
 			return ""
 		}
-		id := orq.criar(cpf, telefone, convID, wsID, etapa, texto)
+		id := orq.criar(cpf, telefone, d, etapa, texto)
 		if etapa == EtapaErro {
 			orq.atualizar(id, "", func(a *Acompanhamento) { a.Erro = texto })
+			go orq.AvisarErro(id)
 		}
-		saida["acompanhamento"] = map[string]any{"id": id, "conversation_id": convID, "etapa": etapa}
+		saida["acompanhamento"] = map[string]any{"id": id, "conversation_id": d.ConversationID, "etapa": etapa, "callback": d.CallbackURL != ""}
 		return id
 	}
 
@@ -184,7 +205,7 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	// Registros que o CPF já tem: o resultado desta consulta será um registro novo.
 	var antes []json.RawMessage
 	erroAntes := ""
-	if convID != "" {
+	if d.algum() {
 		if antes, err = orq.buscar(r.Context(), cpf); err != nil {
 			erroAntes = "cadastro enviado, mas não foi possível ler os resultados antes do envio (" + err.Error() + "); acompanhamento não iniciado"
 		}

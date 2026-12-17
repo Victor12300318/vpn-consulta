@@ -211,7 +211,7 @@
           <span class="cpf-cpf">${esc(mascaraCPF(a.cpf))}</span>
           <span class="cpf-pill ${tom}">${esc(rot)}</span>
         </div>
-        <div class="cpf-meta">Conversa <code>${esc(a.conversation_id)}</code>${a.workspace ? ` · ${esc(a.workspace)}` : ''} · início ${esc(hora(a.criado_em))}</div>
+        <div class="cpf-meta">Conversa <code>${esc(a.conversation_id)}</code>${a.callback_url ? ' · retorno por callback' : ''}${a.workspace ? ` · ${esc(a.workspace)}` : ''} · início ${esc(hora(a.criado_em))}</div>
         ${res}${ctx}
         ${a.erro ? `<div class="cpf-err">${esc(a.erro)}</div>` : ''}
         <div class="cpf-row" style="margin-top:6px;">

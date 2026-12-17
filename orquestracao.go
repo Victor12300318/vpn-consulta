@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"math"
+	"net/http"
+	neturl "net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -17,14 +22,15 @@ import (
 // Etapas de um acompanhamento, na ordem em que acontecem.
 const (
 	EtapaAguardando   = "aguardando_resultado" // cadastro enviado, esperando o sistema processar
-	EtapaInjetando    = "enviando_contexto"    // resultado obtido, enviando à ElevenLabs
-	EtapaConcluido    = "contexto_enviado"     // contexto entregue na conversa
-	EtapaFalhaInjecao = "falha_no_envio"       // resultado obtido, mas a ElevenLabs não recebeu
+	EtapaInjetando    = "enviando_contexto"    // resultado obtido, entregando aos destinos
+	EtapaConcluido    = "contexto_enviado"     // entregue na ElevenLabs e/ou no callback
+	EtapaFalhaInjecao = "falha_no_envio"       // resultado obtido, mas algum destino não recebeu
 	EtapaSemResultado = "sem_resultado"        // o prazo acabou sem registro finalizado
 	EtapaErro         = "erro"                 // a consulta ou o envio do cadastro falhou
 )
 
-var reConversationID = regexp.MustCompile(`^[A-Za-z0-9_-]{6,128}$`)
+// IDs de conversa: os da ElevenLabs ("conv_...") e os do Chatwoot (números).
+var reConversationID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // ResultadoCPF é o que importa de um registro de /api/results.
 type ResultadoCPF struct {
@@ -40,21 +46,36 @@ type Evento struct {
 	Texto string    `json:"texto"`
 }
 
-// Acompanhamento liga uma consulta de CPF a uma conversa da ElevenLabs.
+// Destinos diz para onde vai o resultado. Sem callback_url, conversation_id é
+// uma conversa da ElevenLabs e o resultado é injetado nela. Com callback_url
+// (n8n/Chatwoot), conversation_id e account_id só são ecoados no POST do
+// webhook e nada é injetado na ElevenLabs.
+type Destinos struct {
+	ConversationID string `json:"conversation_id,omitempty"`
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	AccountID      string `json:"account_id,omitempty"`
+	CallbackURL    string `json:"callback_url,omitempty"`
+}
+
+func (d Destinos) algum() bool          { return d.ConversationID != "" || d.CallbackURL != "" }
+func (d Destinos) paraElevenLabs() bool { return d.CallbackURL == "" && d.ConversationID != "" }
+
+// Acompanhamento liga uma consulta de CPF aos destinos do resultado.
 type Acompanhamento struct {
-	ID             string        `json:"id"`
-	CPF            string        `json:"cpf"`
-	Telefone       string        `json:"telefone"`
-	ConversationID string        `json:"conversation_id"`
-	WorkspaceID    string        `json:"workspace_id,omitempty"`
-	Workspace      string        `json:"workspace,omitempty"`
-	Etapa          string        `json:"etapa"`
-	Resultado      *ResultadoCPF `json:"resultado,omitempty"`
-	Contexto       string        `json:"contexto,omitempty"`
-	Erro           string        `json:"erro,omitempty"`
-	CriadoEm       time.Time     `json:"criado_em"`
-	AtualizadoEm   time.Time     `json:"atualizado_em"`
-	Eventos        []Evento      `json:"eventos"`
+	ID       string `json:"id"`
+	CPF      string `json:"cpf"`
+	Telefone string `json:"telefone"`
+	Destinos
+	EntregueElevenLabs bool          `json:"entregue_elevenlabs,omitempty"`
+	EntregueCallback   bool          `json:"entregue_callback,omitempty"`
+	Workspace          string        `json:"workspace,omitempty"`
+	Etapa              string        `json:"etapa"`
+	Resultado          *ResultadoCPF `json:"resultado,omitempty"`
+	Contexto           string        `json:"contexto,omitempty"`
+	Erro               string        `json:"erro,omitempty"`
+	CriadoEm           time.Time     `json:"criado_em"`
+	AtualizadoEm       time.Time     `json:"atualizado_em"`
+	Eventos            []Evento      `json:"eventos"`
 }
 
 // Injetor envia o texto como contextual_update na conversa e devolve o nome do
@@ -70,6 +91,7 @@ type Orquestrador struct {
 
 	buscar     func(ctx context.Context, cpf string) ([]json.RawMessage, error)
 	injetar    Injetor
+	notificar  func(ctx context.Context, url string, corpo []byte) error
 	intervalo  time.Duration
 	prazo      time.Duration
 	tentativas int
@@ -81,6 +103,7 @@ func novoOrquestrador(buscar func(context.Context, string) ([]json.RawMessage, e
 		itens:      map[string]*Acompanhamento{},
 		buscar:     buscar,
 		injetar:    injetar,
+		notificar:  postCallback,
 		intervalo:  intervalo,
 		prazo:      prazo,
 		tentativas: 3,
@@ -95,10 +118,10 @@ func novoID() string {
 }
 
 // criar registra um acompanhamento novo na etapa dada.
-func (o *Orquestrador) criar(cpf, telefone, convID, wsID, etapa, texto string) string {
+func (o *Orquestrador) criar(cpf, telefone string, d Destinos, etapa, texto string) string {
 	agora := time.Now()
 	a := &Acompanhamento{
-		ID: novoID(), CPF: cpf, Telefone: telefone, ConversationID: convID, WorkspaceID: wsID,
+		ID: novoID(), CPF: cpf, Telefone: telefone, Destinos: d,
 		Etapa: etapa, CriadoEm: agora, AtualizadoEm: agora,
 		Eventos: []Evento{{agora, texto}},
 	}
@@ -188,6 +211,7 @@ func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 				a.Etapa = EtapaSemResultado
 				a.Erro = "o sistema não finalizou a análise dentro do prazo"
 			})
+			o.AvisarErro(id) // o webhook recebe ERRO, para não deixar o cliente esperando
 			return
 		case <-t.C:
 		}
@@ -227,8 +251,8 @@ func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 	}
 }
 
-// EnviarContexto injeta o contexto já calculado na conversa, com algumas
-// tentativas. Também serve para reenviar pelo painel.
+// EnviarContexto entrega o resultado já calculado a cada destino que ainda
+// não o recebeu, com algumas tentativas. Também serve para reenviar pelo painel.
 func (o *Orquestrador) EnviarContexto(id string) error {
 	a, ok := o.Obter(id)
 	if !ok {
@@ -237,33 +261,157 @@ func (o *Orquestrador) EnviarContexto(id string) error {
 	if a.Contexto == "" {
 		return fmt.Errorf("ainda não há resultado para enviar")
 	}
-	if o.injetar == nil {
-		o.atualizar(id, "injeção não configurada", func(a *Acompanhamento) { a.Etapa = EtapaFalhaInjecao; a.Erro = "injeção não configurada" })
-		return fmt.Errorf("injeção não configurada")
-	}
 	o.atualizar(id, "", func(a *Acompanhamento) { a.Etapa = EtapaInjetando; a.Erro = "" })
 
+	var erros []string
+	if a.paraElevenLabs() && !a.EntregueElevenLabs {
+		if ws, err := o.entregarElevenLabs(id, a); err != nil {
+			erros = append(erros, "ElevenLabs: "+err.Error())
+		} else {
+			o.atualizar(id, "contexto enviado à conversa da ElevenLabs", func(a *Acompanhamento) { a.EntregueElevenLabs = true; a.Workspace = ws })
+		}
+	}
+	if a.CallbackURL != "" && !a.EntregueCallback {
+		if err := o.entregarCallback(id, a); err != nil {
+			erros = append(erros, "callback: "+err.Error())
+		} else {
+			o.atualizar(id, "", func(a *Acompanhamento) { a.EntregueCallback = true })
+		}
+	}
+
+	if len(erros) > 0 {
+		msg := strings.Join(erros, "; ")
+		o.atualizar(id, "", func(a *Acompanhamento) { a.Etapa = EtapaFalhaInjecao; a.Erro = msg })
+		return fmt.Errorf("%s", msg)
+	}
+	o.atualizar(id, "", func(a *Acompanhamento) { a.Etapa = EtapaConcluido })
+	return nil
+}
+
+// tentar roda envio até dar certo ou acabarem as tentativas, registrando cada falha.
+func (o *Orquestrador) tentar(id, destino string, envio func(ctx context.Context) error) error {
 	var err error
 	for n := 1; n <= o.tentativas; n++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		var ws string
-		ws, err = o.injetar(ctx, a.WorkspaceID, a.ConversationID, a.Contexto)
+		err = envio(ctx)
 		cancel()
 		if err == nil {
-			o.atualizar(id, "contexto enviado à conversa", func(a *Acompanhamento) {
-				a.Etapa = EtapaConcluido
-				a.Workspace = ws
-				a.Erro = ""
-			})
 			return nil
 		}
-		o.atualizar(id, fmt.Sprintf("tentativa %d de envio falhou: %v", n, err), nil)
+		o.atualizar(id, fmt.Sprintf("tentativa %d de envio (%s) falhou: %v", n, destino, err), nil)
 		if n < o.tentativas {
 			time.Sleep(o.intervalo)
 		}
 	}
-	o.atualizar(id, "", func(a *Acompanhamento) { a.Etapa = EtapaFalhaInjecao; a.Erro = err.Error() })
 	return err
+}
+
+func (o *Orquestrador) entregarElevenLabs(id string, a Acompanhamento) (string, error) {
+	if o.injetar == nil {
+		return "", fmt.Errorf("injeção não configurada")
+	}
+	var ws string
+	err := o.tentar(id, "ElevenLabs", func(ctx context.Context) (err error) {
+		ws, err = o.injetar(ctx, a.WorkspaceID, a.ConversationID, a.Contexto)
+		return err
+	})
+	return ws, err
+}
+
+// AvisarErro manda status ERRO ao callback de um acompanhamento sem resultado
+// (consulta falhou ou o prazo acabou). Sem callback_url, não faz nada.
+func (o *Orquestrador) AvisarErro(id string) {
+	a, ok := o.Obter(id)
+	if !ok || a.CallbackURL == "" || a.EntregueCallback {
+		return
+	}
+	if err := o.entregarCallback(id, a); err == nil {
+		o.atualizar(id, "", func(a *Acompanhamento) { a.EntregueCallback = true })
+	}
+}
+
+func (o *Orquestrador) entregarCallback(id string, a Acompanhamento) error {
+	corpo, _ := json.Marshal(payloadCallback(a))
+	err := o.tentar(id, "callback", func(ctx context.Context) error { return o.notificar(ctx, a.CallbackURL, corpo) })
+	if err == nil {
+		o.atualizar(id, "resultado enviado ao callback", nil)
+	}
+	return err
+}
+
+// PayloadCallback é o corpo do POST em callback_url.
+type PayloadCallback struct {
+	ConversationID   string `json:"conversation_id"` // ecoado da chamada ao /consultar
+	AccountID        string `json:"account_id"`      // ecoado da chamada ao /consultar
+	Status           string `json:"status"`          // "ELEGIVEL", "INELEGIVEL" ou "ERRO"
+	Score            string `json:"score"`           // "" quando não há score
+	Motivo           string `json:"motivo"`          // observação do sistema, ou o erro quando ERRO
+	Mensagem         string `json:"mensagem"`        // texto pronto para o contexto do agente
+	CPF              string `json:"cpf"`
+	AcompanhamentoID string `json:"acompanhamento_id"`
+}
+
+func payloadCallback(a Acompanhamento) PayloadCallback {
+	p := PayloadCallback{
+		ConversationID: a.ConversationID, AccountID: a.AccountID,
+		Status: "ERRO", Motivo: a.Erro,
+		Mensagem: "Não foi possível obter o resultado da consulta de CPF do cliente.",
+		CPF:      a.CPF, AcompanhamentoID: a.ID,
+	}
+	if r := a.Resultado; r != nil {
+		p.Status = map[bool]string{true: "ELEGIVEL", false: "INELEGIVEL"}[r.Elegivel]
+		p.Score, p.Motivo, p.Mensagem = r.Score, r.Observacao, a.Contexto
+	}
+	return p
+}
+
+// Cliente do callback: sai direto, sem o proxy da VPN.
+var clienteCallback = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{Proxy: nil}}
+
+// CALLBACK_TOKEN, se definido, vai no header X-Callback-Token para o webhook conferir.
+var tokenCallback = os.Getenv("CALLBACK_TOKEN")
+
+func postCallback(ctx context.Context, url string, corpo []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(corpo))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if tokenCallback != "" {
+		req.Header.Set("X-Callback-Token", tokenCallback)
+	}
+	resp, err := clienteCallback.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("o webhook respondeu %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// validaCallback aceita só https (ou http em localhost, para testes) e, se
+// CALLBACK_HOSTS estiver definido, só os hosts listados ali.
+func validaCallback(bruto string) error {
+	u, err := neturl.Parse(bruto)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("callback_url inválida")
+	}
+	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
+		return fmt.Errorf("callback_url precisa ser https")
+	}
+	if permitidos := strings.TrimSpace(os.Getenv("CALLBACK_HOSTS")); permitidos != "" {
+		for _, h := range strings.Split(permitidos, ",") {
+			if strings.EqualFold(strings.TrimSpace(h), u.Hostname()) {
+				return nil
+			}
+		}
+		return fmt.Errorf("host da callback_url não está em CALLBACK_HOSTS")
+	}
+	return nil
 }
 
 // impressao identifica o conteúdo de um registro sem "TEMPO EM PROCESSAMENTO",

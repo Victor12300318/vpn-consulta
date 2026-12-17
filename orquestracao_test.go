@@ -296,3 +296,90 @@ func TestLinhaInalteradaNaoInjeta(t *testing.T) {
 		t.Fatalf("injetou o resultado antigo")
 	}
 }
+
+// webhookFalso recebe os POSTs do callback.
+func webhookFalso(t *testing.T) (string, chan PayloadCallback, chan string) {
+	t.Helper()
+	recebidos, tokens := make(chan PayloadCallback, 4), make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p PayloadCallback
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&p) != nil {
+			t.Errorf("callback inesperado: %s %s", r.Method, r.Header.Get("Content-Type"))
+		}
+		tokens <- r.Header.Get("X-Callback-Token")
+		recebidos <- p
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/webhook/resultado-cpf", recebidos, tokens
+}
+
+func recebe[T any](t *testing.T, c chan T) T {
+	t.Helper()
+	select {
+	case v := <-c:
+		return v
+	case <-time.After(3 * time.Second):
+		t.Fatal("callback não chegou")
+	}
+	var zero T
+	return zero
+}
+
+// Com callback_url, o resultado vai ao webhook com os IDs do Chatwoot ecoados
+// e nada é injetado na ElevenLabs.
+func TestCallbackChatwoot(t *testing.T) {
+	injecoes, _ := preparaOrquestrador(t, 0)
+	tokenCallback = "tok-123"
+	defer func() { tokenCallback = "" }()
+	url, recebidos, tokens := webhookFalso(t)
+	sis := &sistemaComResultados{antes: []string{}, depois: [][]string{{regProcessando}, {regInsucesso}}}
+	code, out := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"4521","account_id":"3","callback_url":"`+url+`"}`)
+	if code != 200 {
+		t.Fatalf("status = %d, resposta = %v", code, out)
+	}
+	p := recebe(t, recebidos)
+	if tok := recebe(t, tokens); tok != "tok-123" {
+		t.Errorf("X-Callback-Token = %q", tok)
+	}
+	if p.ConversationID != "4521" || p.AccountID != "3" || p.Status != "INELEGIVEL" || p.Score != "" ||
+		p.Motivo != "Perfil Pré-Pago. Cliente com pendência financeira na TIM" || !strings.Contains(p.Mensagem, "INELEGÍVEL") {
+		t.Errorf("payload = %+v", p)
+	}
+	id := out["acompanhamento"].(map[string]any)["id"].(string)
+	a := esperaEtapa(t, id, EtapaConcluido)
+	if !a.EntregueCallback || len(*injecoes) != 0 {
+		t.Errorf("entregue = %v, injeções na ElevenLabs = %d", a.EntregueCallback, len(*injecoes))
+	}
+}
+
+func TestCallbackElegivelEPrazoEsgotado(t *testing.T) {
+	preparaOrquestrador(t, 0)
+	url, recebidos, _ := webhookFalso(t)
+	sis := &sistemaComResultados{antes: []string{}, depois: [][]string{{regAntigo}}}
+	consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"77","callback_url":"`+url+`"}`)
+	if p := recebe(t, recebidos); p.Status != "ELEGIVEL" || p.Score != "80" || p.ConversationID != "77" {
+		t.Errorf("elegível: payload = %+v", p)
+	}
+
+	orq.prazo = 60 * time.Millisecond
+	sis = &sistemaComResultados{antes: []string{}, depois: [][]string{{regProcessando}}}
+	consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"78","callback_url":"`+url+`"}`)
+	if p := recebe(t, recebidos); p.Status != "ERRO" || p.ConversationID != "78" || p.Motivo == "" {
+		t.Errorf("prazo esgotado: payload = %+v", p)
+	}
+}
+
+func TestCallbackURLInvalida(t *testing.T) {
+	preparaOrquestrador(t, 0)
+	for _, u := range []string{"http://n8n.exemplo.com/webhook", "ftp://x", "nada"} {
+		sis := &sistemaComResultados{}
+		code, _ := consultaComConversa(t, sis, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"1","callback_url":"`+u+`"}`)
+		if code != 400 || sis.enviado {
+			t.Errorf("callback_url %q: status = %d, enviado = %v", u, code, sis.enviado)
+		}
+	}
+	t.Setenv("CALLBACK_HOSTS", "projetos.n8n.hdstec.com.br")
+	if validaCallback("https://projetos.n8n.hdstec.com.br/webhook/x") != nil || validaCallback("https://outro.com/webhook") == nil {
+		t.Errorf("CALLBACK_HOSTS não foi respeitado")
+	}
+}
