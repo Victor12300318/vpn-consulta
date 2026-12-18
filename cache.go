@@ -27,6 +27,8 @@ type Cache interface {
 	SalvarResultado(ctx context.Context, cpf string, r ResultadoCPF) error
 	// Registrar anota cada chamada ao /consultar: de onde veio a resposta e como terminou.
 	Registrar(ctx context.Context, cpf, telefone, conversationID, origem, desfecho string) error
+	// Desempenho conta os CPFs consultados no período (ver desempenho.go).
+	Desempenho(ctx context.Context, ini, fim time.Time, passo string) (pontos []PontoDesempenho, desde *time.Time, err error)
 }
 
 // O cache fica vazio (nil) sem banco configurado ou enquanto a conexão não
@@ -158,6 +160,7 @@ CREATE TABLE IF NOT EXISTS consultas_cpf_log (
 	em              timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS consultas_cpf_log_cpf ON consultas_cpf_log (cpf, em DESC);
+CREATE INDEX IF NOT EXISTS consultas_cpf_log_em ON consultas_cpf_log (em);
 `
 
 type cachePostgres struct{ db *pgxpool.Pool }

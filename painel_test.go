@@ -41,7 +41,7 @@ func TestPainelExigeLogin(t *testing.T) {
 	if rec := pede("GET", "/", "", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
 		t.Errorf("GET / sem login = %d %s", rec.Code, rec.Header().Get("Location"))
 	}
-	for _, alvo := range []string{"/api/workspaces", "/api/acompanhamentos", "/api/conversations/active", "/painel/cpf.js"} {
+	for _, alvo := range []string{"/api/workspaces", "/api/acompanhamentos", "/api/desempenho", "/api/conversations/active", "/painel/cpf.js"} {
 		if rec := pede("GET", alvo, "", nil); rec.Code != http.StatusUnauthorized {
 			t.Errorf("GET %s sem login = %d, quer 401", alvo, rec.Code)
 		}

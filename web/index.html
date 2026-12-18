@@ -940,6 +940,15 @@
         <span class="nav-badge is-zero" id="navCountCpf">0</span>
       </button>
 
+      <button class="nav-item tactile" data-view="desempenho">
+        <span class="nav-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="20" x2="20" y2="20"></line><line x1="7" y1="16" x2="7" y2="11"></line><line x1="12" y1="16" x2="12" y2="5"></line><line x1="17" y1="16" x2="17" y2="8"></line>
+          </svg>
+        </span>
+        <span class="nav-label">Desempenho</span>
+      </button>
+
       <button class="nav-item tactile" data-view="settings">
         <span class="nav-icon">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1052,6 +1061,7 @@
     <section id="view-history" class="secondary-panel"></section>
     <section id="view-settings" class="secondary-panel"></section>
     <section id="view-cpf" class="secondary-panel"></section>
+    <section id="view-desempenho" class="secondary-panel"></section>
   </main>
 
   <!-- FLOATING APPLE-STYLE STREAM CONTROL DOCK -->
@@ -2650,6 +2660,7 @@
       els.viewHistory.classList.toggle('is-visible', view === 'history');
       els.viewSettings.classList.toggle('is-visible', view === 'settings');
       document.getElementById('view-cpf').classList.toggle('is-visible', view === 'cpf');
+      document.getElementById('view-desempenho').classList.toggle('is-visible', view === 'desempenho');
 
       const meta = {
         live: ['Monitoramento ao Vivo', 'Chamadas em andamento · transcrição e eventos em tempo real'],
@@ -2657,7 +2668,8 @@
         agents: ['Agentes ElevenLabs', 'Agentes agregados de todos os workspaces conectados'],
         history: ['Histórico de Conversas', 'Clique em qualquer conversa para abrir transcrição, resumo, SIP e análise'],
         settings: ['Configurações · Workspaces', 'Conecte múltiplas chaves de API da ElevenLabs em um único console'],
-        cpf: ['Consultas CPF', 'Consulta o CPF, espera o resultado do sistema e injeta elegível/inelegível na conversa']
+        cpf: ['Consultas CPF', 'Consulta o CPF, espera o resultado do sistema e injeta elegível/inelegível na conversa'],
+        desempenho: ['Desempenho', 'CPFs que a Mariana consultou, digitou, e quantos foram aprovados ou reprovados']
       }[view];
       els.viewTitle.textContent = meta[0];
       els.viewSubtitle.textContent = meta[1];
@@ -2668,6 +2680,7 @@
       if (view === 'history') { refreshAgentsAndHistory(); renderHistoryView(); }
       if (view === 'settings') renderSettings();
       if (view === 'cpf' && window.painelCPF) window.painelCPF.render();
+      if (view === 'desempenho' && window.painelDesempenho) window.painelDesempenho.render();
       renderWorkspaceErrors();
       if (view === 'live') renderLiveCalls(); else updateResultsHint(0);
       window.scrollTo({ top: 0 });
@@ -3011,5 +3024,6 @@
     bootstrap();
   </script>
   <script src="/painel/cpf.js"></script>
+  <script src="/painel/desempenho.js"></script>
 </body>
 </html>

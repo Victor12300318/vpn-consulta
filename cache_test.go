@@ -16,6 +16,11 @@ type cacheFalso struct {
 	em         map[string]time.Time
 	consultas  map[string]json.RawMessage // cpf -> resposta de /api/checkbem
 	log        []string
+	pontos     []PontoDesempenho
+}
+
+func (c *cacheFalso) Desempenho(context.Context, time.Time, time.Time, string) ([]PontoDesempenho, *time.Time, error) {
+	return c.pontos, nil, nil
 }
 
 func novoCacheFalso() *cacheFalso {

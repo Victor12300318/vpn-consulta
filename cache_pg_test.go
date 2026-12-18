@@ -78,6 +78,7 @@ func TestCachePostgres(t *testing.T) {
 	if err := c.Registrar(ctx, cpf, "11987654321", "4521", "cache", "ELEGIVEL"); err != nil {
 		t.Errorf("Registrar: %v", err)
 	}
+	testaDesempenhoPostgres(t, c)
 }
 
 func sepParam(dsn string) string {

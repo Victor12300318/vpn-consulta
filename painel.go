@@ -262,6 +262,7 @@ func montaRotas() *http.ServeMux {
 	mux.Handle("GET /{$}", protegido(semCache(arquivos)))
 	mux.Handle("GET /painel/", protegido(semCache(arquivos)))
 	mux.Handle("GET /api/acompanhamentos", protegido(http.HandlerFunc(listarAcompanhamentos)))
+	mux.Handle("GET /api/desempenho", protegido(http.HandlerFunc(desempenhoHandler)))
 	mux.Handle("POST /api/acompanhamentos/{id}/reenviar", protegido(http.HandlerFunc(reenviarContexto)))
 	mux.Handle("/", protegido(monitor))
 
