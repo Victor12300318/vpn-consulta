@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -233,5 +234,43 @@ func TestCacheAtrasaCallback(t *testing.T) {
 	p := recebe(t, recebidos)
 	if espera := time.Since(inicio); espera < 300*time.Millisecond || p.Status != "ELEGIVEL" {
 		t.Errorf("callback em %s (quer >= 300ms), payload %+v", espera, p)
+	}
+}
+
+// O sistema limpa /api/results; o resultado guardado responde no lugar dele.
+func TestResultadoUsaOBancoQuandoOSistemaApagou(t *testing.T) {
+	c := usaCache(t)
+	reg := json.RawMessage(`{"CPF ENVIADO":"52998224725","SCORE LIBERADO":90.0,"STATUS DA PROPOSTA":"sucesso","STATUS RPA":"finalizado"}`)
+	c.resultados["52998224725"] = ResultadoCPF{Elegivel: true, StatusProposta: "sucesso", Score: "90", Registro: reg}
+	c.em["52998224725"] = time.Date(2026, 12, 21, 17, 20, 12, 0, time.UTC)
+	c.consultas["52998224725"] = json.RawMessage(consultaOK)
+
+	// Lista do sistema sem o CPF: vem do banco, com o registro original.
+	code, corpo := chamaResultado(t, `[{"CPF ENVIADO":"11144477735"}]`, 200, "/resultado?cpf=52998224725")
+	var out struct {
+		Origem     string            `json:"origem"`
+		Total      int               `json:"total"`
+		ObtidoEm   time.Time         `json:"obtido_em"`
+		Resultados []json.RawMessage `json:"resultados"`
+	}
+	json.Unmarshal([]byte(corpo), &out)
+	if code != 200 || out.Origem != "cache" || out.Total != 1 || string(out.Resultados[0]) != string(reg) || out.ObtidoEm.Day() != 21 {
+		t.Fatalf("status %d, corpo %s", code, corpo)
+	}
+
+	// Sistema fora do ar: também responde com o guardado.
+	if code, corpo := chamaResultado(t, "falhou", 500, "/resultado?cpf=52998224725"); code != 200 || !strings.Contains(corpo, `"origem":"cache"`) {
+		t.Errorf("sistema fora: status %d, corpo %s", code, corpo)
+	}
+
+	// CPF ainda na lista: vale o que o sistema diz.
+	code, corpo = chamaResultado(t, listaResultados, 200, "/resultado?cpf=52998224725")
+	if code != 200 || !strings.Contains(corpo, `"origem":"sistema"`) || !strings.Contains(corpo, `"QUEM ENVIOU":"Mariana"`) {
+		t.Errorf("CPF na lista: status %d, corpo %s", code, corpo)
+	}
+
+	// Nem no sistema nem no banco: lista vazia, como antes.
+	if code, corpo := chamaResultado(t, `[]`, 200, "/resultado?cpf=39053344705"); code != 200 || !strings.Contains(corpo, `"total":0`) || !strings.Contains(corpo, `"origem":"sistema"`) {
+		t.Errorf("sem nada: status %d, corpo %s", code, corpo)
 	}
 }

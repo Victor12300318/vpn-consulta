@@ -370,8 +370,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 //
 //	GET /resultado?cpf=52998224725
 //
-// Resposta: {"cpf": "...", "total": N, "resultados": [...]}. Sem registro para o
-// CPF a resposta é 200 com total 0, para quem está aguardando o processamento.
+// Resposta: {"cpf": "...", "origem": "sistema", "total": N, "resultados": [...]}.
+// Sem registro para o CPF a resposta é 200 com total 0, para quem está
+// aguardando o processamento.
+//
+// O sistema limpa a lista com o tempo. Quando o CPF não está mais nela (ou o
+// sistema não responde) e há um resultado guardado no banco, devolve esse
+// registro, no mesmo formato, com "origem": "cache" e "obtido_em".
 func resultadoHandler(w http.ResponseWriter, r *http.Request) {
 	if !autorizado(w, r) {
 		return
@@ -391,17 +396,49 @@ func resultadoHandler(w http.ResponseWriter, r *http.Request) {
 	achados, total, err := buscaRegistros(r.Context(), cpf)
 	if err != nil {
 		log.Printf("resultado cpf=%s erro: %v", cpf, err)
+	}
+	if err != nil || len(achados) == 0 {
+		if g, ok := resultadoGuardado(r.Context(), cpf); ok {
+			log.Printf("resultado cpf=%s fora da lista do sistema; devolvendo o guardado de %s", cpf, g.Em.Format(time.RFC3339))
+			writeJSON(w, http.StatusOK, map[string]any{
+				"cpf":        cpf,
+				"origem":     "cache",
+				"obtido_em":  g.Em,
+				"total":      1,
+				"resultados": []json.RawMessage{g.Resultado.Registro},
+			})
+			return
+		}
+	}
+	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"cpf":        cpf,
+		"origem":     "sistema",
 		"total":      len(achados),
 		"resultados": achados,
 	})
 	log.Printf("resultado cpf=%s total=%d de %d", cpf, len(achados), total)
+}
+
+// resultadoGuardado busca no banco o último resultado do CPF que tenha o
+// registro original do sistema.
+func resultadoGuardado(ctx context.Context, cpf string) (Guardado, bool) {
+	c := cacheAtual()
+	if c == nil {
+		return Guardado{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	g, ok, err := c.BuscarResultado(ctx, cpf, limiteCache())
+	if err != nil {
+		log.Printf("resultado cpf=%s banco indisponível: %v", cpf, err)
+		return Guardado{}, false
+	}
+	return g, ok && json.Valid(g.Resultado.Registro)
 }
 
 // buscaRegistros busca a lista completa em /api/results e devolve só os
