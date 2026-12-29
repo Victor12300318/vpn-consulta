@@ -337,7 +337,7 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	} else if id := acompanhamento(EtapaAguardando, "cadastro enviado; aguardando o resultado do sistema"); id != "" {
 		if conecta != nil {
 			go orq.AcompanharCom(id, cpf, nil, func(ctx context.Context, _ string) ([]json.RawMessage, error) {
-				return conecta.BuscarPropostas(ctx, protocolo)
+				return conecta.BuscarPropostas(ctx, protocolo, protocolo)
 			})
 		} else {
 			go orq.Acompanhar(id, cpf, antes)
@@ -483,7 +483,7 @@ func resultadoGuardado(ctx context.Context, cpf string) (Guardado, bool) {
 // registros do CPF, byte a byte como vieram, e o total da lista.
 func buscaRegistros(ctx context.Context, cpf string) ([]json.RawMessage, int, error) {
 	if conecta != nil {
-		regs, err := conecta.BuscarPropostas(ctx, cpf)
+		regs, err := conecta.BuscarPropostas(ctx, cpf, "")
 		return regs, len(regs), err
 	}
 	req, err := novaReqUpstream(ctx, http.MethodGet, "/api/results", nil)

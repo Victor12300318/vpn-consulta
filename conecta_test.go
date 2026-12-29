@@ -73,7 +73,13 @@ func (f *conectaFalso) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				item["mensagem_score"] = "Sua tarefa Ativar Acesso foi pausada automaticamente."
 			}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"itens": []any{item}, "tem_mais": false})
+		if r.URL.Query().Get("data_inicio") == "" || r.URL.Query().Get("data_fim") == "" {
+			w.WriteHeader(400)
+			return
+		}
+		// A busca do portal é por texto: traz também outra proposta parecida.
+		outra := map[string]any{"protocolo_interno": "20260157410", "cpf_cnpj": "529.982.247-25", "status": "SUCESSO", "etapa_atual": "SCORE_FINALIZADO", "status_score": "APROVADO", "score": 999}
+		json.NewEncoder(w).Encode(map[string]any{"itens": []any{outra, item}, "tem_mais": false})
 	default:
 		w.WriteHeader(404)
 	}
@@ -187,7 +193,7 @@ func TestConectaResultadoNoFormatoAntigo(t *testing.T) {
 	rec := httptest.NewRecorder()
 	resultadoHandler(rec, httptest.NewRequest(http.MethodGet, "/resultado?cpf=52998224725", nil))
 	corpo, _ := io.ReadAll(rec.Body)
-	for _, trecho := range []string{`"total":1`, `"origem":"sistema"`, `"STATUS DA PROPOSTA":"sucesso"`, `"STATUS RPA":"finalizado"`, `"SCORE LIBERADO":111`, `"PROTOCOLO":"2026015741"`, `"conecta":{`} {
+	for _, trecho := range []string{`"total":2`, `"origem":"sistema"`, `"STATUS DA PROPOSTA":"sucesso"`, `"STATUS RPA":"finalizado"`, `"SCORE LIBERADO":111`, `"PROTOCOLO":"2026015741"`, `"conecta":{`} {
 		if !strings.Contains(string(corpo), trecho) {
 			t.Errorf("faltou %s em %s", trecho, corpo)
 		}
@@ -201,6 +207,8 @@ func TestLinhaLegada(t *testing.T) {
 		{`{"status":"INSUCESSO","etapa_atual":"SCORE_FINALIZADO","status_score":"REPROVADO"}`, "insucesso", "finalizado"},
 		{`{"status":"INSUCESSO","etapa_atual":"ERRO_SCORE","status_score":"ERRO","tipo_falha":"TECNICO"}`, "erro", "finalizado"},
 		{`{"status":"INSUCESSO","etapa_atual":"SCORE_FINALIZADO","status_score":"OUTRO","tipo_falha":"TECNICO"}`, "erro", "finalizado"},
+		{`{"status":"SUCESSO","etapa_atual":"SCORE_FINALIZADO","status_score":"PENDENTE"}`, "erro", "finalizado"}, // nunca elegível sem APROVADO
+		{`{"status":"SUCESSO","etapa_atual":"SCORE_FINALIZADO"}`, "erro", "finalizado"},
 	}
 	for _, c := range casos {
 		var l map[string]any

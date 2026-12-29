@@ -45,7 +45,11 @@ func novoConecta(base, login, senha string) *Conecta {
 	return &Conecta{
 		base: strings.TrimRight(base, "/"), login: login, senha: senha,
 		// Portal na internet: sai direto, sem o proxy da VPN.
-		http: &http.Client{Timeout: 20 * time.Second, Jar: jar, Transport: &http.Transport{Proxy: nil}},
+		http: &http.Client{
+			Timeout: 20 * time.Second, Jar: jar, Transport: &http.Transport{Proxy: nil},
+			// Um redirecionamento (para /login) é sessão vencida, não resposta.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 
@@ -119,7 +123,9 @@ func (c *Conecta) chamar(ctx context.Context, metodo, caminho string, corpo any)
 		if err != nil {
 			return 0, nil, err
 		}
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		// Hoje o portal responde 401 em JSON; 403 e 3xx também contam como sessão vencida.
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden ||
+			(resp.StatusCode >= 300 && resp.StatusCode < 400) {
 			c.mu.Lock()
 			c.logado = false
 			c.mu.Unlock()
@@ -223,12 +229,17 @@ func (c *Conecta) PedirScore(ctx context.Context, cpf, telefone string, consulta
 	return status, saida, prop.Protocolo, nil
 }
 
-// BuscarPropostas lista as propostas que batem com busca (CPF ou protocolo),
-// já no formato das linhas de /api/results do sistema antigo, para o
-// acompanhamento, o /resultado e o n8n seguirem iguais. A linha original do
-// portal vai em "conecta".
-func (c *Conecta) BuscarPropostas(ctx context.Context, busca string) ([]json.RawMessage, error) {
-	q := url.Values{"limite": {"50"}, "offset": {"0"}, "busca": {busca}}
+// BuscarPropostas lista as propostas dos últimos 31 dias que batem com busca
+// (CPF ou protocolo), já no formato das linhas de /api/results do sistema
+// antigo, para o acompanhamento, o /resultado e o n8n seguirem iguais. A linha
+// original do portal vai em "conecta". Com protocolo, fica só a proposta dele
+// (a busca do portal é por texto e pode trazer outras).
+func (c *Conecta) BuscarPropostas(ctx context.Context, busca, protocolo string) ([]json.RawMessage, error) {
+	hoje := time.Now().In(fusoBrasilia)
+	q := url.Values{
+		"limite": {"50"}, "offset": {"0"}, "busca": {busca},
+		"data_inicio": {hoje.AddDate(0, 0, -31).Format(time.DateOnly)}, "data_fim": {hoje.Format(time.DateOnly)},
+	}
 	status, corpo, err := c.chamar(ctx, http.MethodGet, "/api/conectatn/v1/acompanhamento?"+q.Encode(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("falha ao consultar o portal: %w", err)
@@ -244,6 +255,13 @@ func (c *Conecta) BuscarPropostas(ctx context.Context, busca string) ([]json.Raw
 	}
 	out := make([]json.RawMessage, 0, len(r.Itens))
 	for _, item := range r.Itens {
+		var id struct {
+			Protocolo string `json:"protocolo_interno"`
+		}
+		json.Unmarshal(item, &id)
+		if protocolo != "" && id.Protocolo != protocolo {
+			continue
+		}
 		out = append(out, linhaLegada(item))
 	}
 	return out, nil
@@ -270,6 +288,8 @@ func linhaLegada(item json.RawMessage) json.RawMessage {
 	final := up(p.Etapa) == "SCORE_FINALIZADO" || strings.HasPrefix(up(p.Etapa), "ERRO") ||
 		up(p.Status) == "SUCESSO" || up(p.Status) == "INSUCESSO"
 
+	// Só APROVADO vira elegível: um elegível errado ficaria guardado para
+	// sempre. Qualquer valor que ainda não vimos sai como erro, sem resultado.
 	proposta := "N/A"
 	switch up(p.StatusScore) {
 	case "APROVADO":
@@ -278,14 +298,16 @@ func linhaLegada(item json.RawMessage) json.RawMessage {
 		proposta = "insucesso"
 	case "ERRO":
 		proposta = "erro"
+	case "":
+		if final {
+			proposta = "erro"
+			log.Printf("conecta: proposta %s finalizada sem status_score (status %q, etapa %q)", p.Protocolo, p.Status, p.Etapa)
+		}
 	default:
-		if final && up(p.Status) == "SUCESSO" {
-			proposta = "sucesso"
-		} else if final {
-			proposta = "insucesso"
-			if p.TipoFalha != nil && *p.TipoFalha != "" {
-				proposta = "erro"
-			}
+		proposta = "erro"
+		log.Printf("conecta: proposta %s com status_score desconhecido %q", p.Protocolo, p.StatusScore)
+		if !final {
+			proposta = "N/A"
 		}
 	}
 	rpa := "processando"
