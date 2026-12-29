@@ -115,7 +115,8 @@ func TestConectaFluxoCompleto(t *testing.T) {
 	}
 	// O agente lê os dados cadastrais no mesmo lugar e formato de antes.
 	resp := out["consulta"].(map[string]any)["resposta"].(map[string]any)
-	if resp["nome"] != "FULANO DE TAL" || resp["data_nascimento"] != "21/03/1982" || resp["nome_mae"] != "MARIA DE TAL" {
+	if resp["nome"] != "FULANO DE TAL" || resp["data_nascimento"] != "21/03/1982" || resp["nome_mae"] != "MARIA DE TAL" ||
+		resp["operadora"] != "CLARO" || resp["titular"] != true || out["via"] != "conecta" {
 		t.Errorf("consulta = %v", resp)
 	}
 	p := recebe(t, recebidos)
@@ -167,14 +168,41 @@ func TestConectaReprovadoEErroTecnico(t *testing.T) {
 	}
 }
 
-func TestConectaSemOperadoraNaoCriaProposta(t *testing.T) {
+// Sem operadora, a proposta não sai pelo Conecta: o cadastro vai para o
+// sistema antigo, que continua de reserva.
+func TestConectaSemOperadoraUsaOSistemaAntigo(t *testing.T) {
 	f := &conectaFalso{statusScore: "APROVADO", operadora: ""}
 	usaConecta(t, f)
 	preparaOrquestrador(t, 0)
-	code, out := pedeConsultar(t, `{"cpf":"52998224725","telefone":"11987654321"}`)
-	if code != http.StatusFailedDependency || !strings.Contains(out["erro"].(string), "operadora") || len(f.propostas) != 0 {
-		t.Fatalf("status %d, resposta %v, propostas %d", code, out, len(f.propostas))
+	antigo := &sistemaComResultados{antes: []string{}, depois: [][]string{{regInsucesso}}}
+	code, out := consultaComConversa(t, antigo, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"conv_teste2"}`)
+	if code != 200 || out["via"] != "sistema_antigo" || !antigo.enviado || len(f.propostas) != 0 {
+		t.Fatalf("status %d, via %v, enviado no antigo %v, propostas %d", code, out["via"], antigo.enviado, len(f.propostas))
 	}
+	// Os dados do CPF vieram do Conecta, que estava de pé.
+	if resp := out["consulta"].(map[string]any)["resposta"].(map[string]any); resp["nome"] != "FULANO DE TAL" {
+		t.Errorf("consulta = %v", resp)
+	}
+	esperaEtapa(t, out["acompanhamento"].(map[string]any)["id"].(string), EtapaConcluido)
+}
+
+// Portal fora do ar: tudo vai pelo sistema antigo, como antes do Conecta.
+func TestConectaForaDoArUsaOSistemaAntigo(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // endereço sem ninguém escutando
+	antigoConecta := conecta
+	conecta = novoConecta(srv.URL, "mariana.ia", "segredo")
+	t.Cleanup(func() { conecta = antigoConecta })
+	preparaOrquestrador(t, 0)
+	antigo := &sistemaComResultados{antes: []string{}, depois: [][]string{{regAntigo}}}
+	code, out := consultaComConversa(t, antigo, `{"cpf":"52998224725","telefone":"11987654321","conversation_id":"conv_teste1"}`)
+	if code != 200 || out["via"] != "sistema_antigo" || !antigo.enviado {
+		t.Fatalf("status %d, resposta %v", code, out)
+	}
+	if out["linha"] != nil {
+		t.Errorf("linha = %v: com o portal fora do ar não deve tentar a operadora", out["linha"])
+	}
+	esperaEtapa(t, out["acompanhamento"].(map[string]any)["id"].(string), EtapaConcluido)
 }
 
 func TestConectaLoginErrado(t *testing.T) {

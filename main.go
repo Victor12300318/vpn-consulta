@@ -186,6 +186,10 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 					"motivo": res.Observacao, "mensagem": textoContexto(res), "obtido_em": em,
 				},
 			}
+			if l := consultaLinha(r.Context(), cpf, telefone); l != nil {
+				saida["linha"] = l
+				saida["consulta"] = map[string]any{"status": http.StatusOK, "resposta": corpoComoJSON(comLinha(g.Consulta, *l))}
+			}
 			if d.algum() {
 				id := orq.criar(cpf, telefone, d, EtapaInjetando, "resultado reaproveitado do banco, obtido em "+em.Local().Format("02/01/2006 15:04"))
 				texto := textoContexto(res)
@@ -207,7 +211,10 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 1) Consulta os dados do CPF (no portal Conecta, se configurado).
+	// 1) Consulta os dados do CPF. O portal Conecta vem primeiro; o sistema
+	// antigo (UPSTREAM_URL) é a reserva quando o portal falha (fora do ar,
+	// login recusado, erro 5xx).
+	via := "sistema_antigo"
 	var (
 		statusConsulta int
 		corpoConsulta  []byte
@@ -215,13 +222,14 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	)
 	if conecta != nil {
 		statusConsulta, corpoConsulta, err = conecta.ConsultarCPF(r.Context(), cpf)
-	} else {
-		req, errReq := novaReqUpstream(r.Context(), http.MethodGet, "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode(), nil)
-		if errReq != nil {
-			writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
-			return
+		if err != nil || statusConsulta == 0 || statusConsulta >= 500 {
+			log.Printf("cpf=%s Conecta falhou na consulta (status %d, %v); usando o sistema antigo", cpf, statusConsulta, err)
+		} else {
+			via = "conecta"
 		}
-		statusConsulta, corpoConsulta, err = chamaUpstream(req)
+	}
+	if via == "sistema_antigo" {
+		statusConsulta, corpoConsulta, err = consultaAntiga(r.Context(), cpf)
 	}
 	if err != nil {
 		log.Printf("cpf=%s erro na consulta: %v", cpf, err)
@@ -235,12 +243,26 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Operadora e titularidade da linha, junto com os dados do CPF (só com o
+	// portal de pé: fora do ar, não vale esperar outra vez pelo tempo limite).
+	var linha *LinhaCliente
+	if via == "conecta" {
+		linha = consultaLinha(r.Context(), cpf, telefone)
+	}
+	if linha != nil {
+		corpoConsulta = comLinha(corpoConsulta, *linha)
+	}
+
 	saida := map[string]any{
 		"cpf":      cpf,
 		"telefone": telefone,
 		"enviado":  false,
 		"origem":   "sistema",
+		"via":      via,
 		"consulta": map[string]any{"status": statusConsulta, "resposta": corpoComoJSON(corpoConsulta)},
+	}
+	if linha != nil {
+		saida["linha"] = linha
 	}
 
 	// Com destino para o resultado, cada desfecho vira um acompanhamento visível
@@ -281,28 +303,41 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		return c.SalvarConsulta(ctx, cpf, telefone, nome, nasc, mae, corpoConsulta)
 	})
 
-	// Registros que o CPF já tem: o resultado desta consulta será um registro novo.
-	// No Conecta cada pedido vira uma proposta com protocolo próprio: não há
-	// linha antiga a separar.
-	var antes []json.RawMessage
-	erroAntes := ""
-	if rastrear && conecta == nil {
-		if antes, err = orq.buscar(r.Context(), cpf); err != nil {
-			erroAntes = "cadastro enviado, mas não foi possível ler os resultados antes do envio (" + err.Error() + "); acompanhamento não iniciado"
-		}
-	}
-
-	// 2) Envia o cadastro com os dados da consulta.
+	// 2) Pede o score. No Conecta, cria a proposta; sem operadora, ou se o
+	// portal falhar, o cadastro vai para o sistema antigo.
 	var (
 		statusEnvio int
 		respEnvio   []byte
 		protocolo   string
 	)
-	if conecta != nil {
-		statusEnvio, respEnvio, protocolo, err = conecta.PedirScore(r.Context(), cpf, telefone, corpoConsulta)
-	} else {
+	if via == "conecta" {
+		if linha == nil || linha.Operadora == "" {
+			log.Printf("cpf=%s Conecta sem a operadora da linha; pedindo o score pelo sistema antigo", cpf)
+			via = "sistema_antigo"
+		} else {
+			statusEnvio, respEnvio, protocolo, err = conecta.PedirScore(r.Context(), cpf, telefone, corpoConsulta, linha.Operadora)
+			if err != nil || statusEnvio < 200 || statusEnvio > 299 || protocolo == "" {
+				// Uma falha sem resposta pode ter criado a proposta: o resultado
+				// que chegar primeiro, de um lado ou do outro, é o que vale.
+				log.Printf("cpf=%s Conecta não criou a proposta (status %d, %v, %s); usando o sistema antigo", cpf, statusEnvio, err, respEnvio)
+				via, protocolo, err = "sistema_antigo", "", nil
+			}
+		}
+	}
+
+	// No sistema antigo, os registros que o CPF já tem separam o resultado
+	// desta consulta (um registro novo ou atualizado).
+	var antes []json.RawMessage
+	erroAntes := ""
+	if via == "sistema_antigo" {
+		if rastrear {
+			if antes, _, err = buscaRegistrosAntigo(r.Context(), cpf); err != nil {
+				erroAntes = "cadastro enviado, mas não foi possível ler os resultados antes do envio (" + err.Error() + "); acompanhamento não iniciado"
+			}
+		}
 		statusEnvio, respEnvio, err = enviaCadastroAntigo(r.Context(), cpf, nome, nasc, mae, telefone)
 	}
+	saida["via"] = via
 	if err != nil {
 		// Sem resposta não dá para saber se o sistema recebeu: não repetir às cegas.
 		log.Printf("cpf=%s erro no envio (pode ter sido recebido): %v", cpf, err)
@@ -313,16 +348,10 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	saida["envio"] = map[string]any{"status": statusEnvio, "resposta": corpoComoJSON(respEnvio)}
-	log.Printf("cpf=%s consulta=%d envio=%d protocolo=%s", cpf, statusConsulta, statusEnvio, protocolo)
+	log.Printf("cpf=%s via=%s consulta=%d envio=%d protocolo=%s", cpf, via, statusConsulta, statusEnvio, protocolo)
 
 	if statusEnvio < 200 || statusEnvio > 299 {
-		var motivo struct {
-			Erro string `json:"erro"`
-		}
 		saida["erro"] = fmt.Sprintf("o sistema respondeu %d ao envio do cadastro", statusEnvio)
-		if json.Unmarshal(respEnvio, &motivo) == nil && motivo.Erro != "" {
-			saida["erro"] = saida["erro"].(string) + ": " + motivo.Erro
-		}
 		acompanhamento(EtapaErro, saida["erro"].(string))
 		writeJSON(w, http.StatusFailedDependency, saida)
 		return
@@ -335,15 +364,51 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	if erroAntes != "" {
 		acompanhamento(EtapaErro, erroAntes)
 	} else if id := acompanhamento(EtapaAguardando, "cadastro enviado; aguardando o resultado do sistema"); id != "" {
-		if conecta != nil {
+		if via == "conecta" {
 			go orq.AcompanharCom(id, cpf, nil, func(ctx context.Context, _ string) ([]json.RawMessage, error) {
 				return conecta.BuscarPropostas(ctx, protocolo, protocolo)
 			})
 		} else {
-			go orq.Acompanhar(id, cpf, antes)
+			go orq.AcompanharCom(id, cpf, antes, func(ctx context.Context, cpf string) ([]json.RawMessage, error) {
+				regs, _, err := buscaRegistrosAntigo(ctx, cpf)
+				return regs, err
+			})
 		}
 	}
 	writeJSON(w, http.StatusOK, saida)
+}
+
+// consultaAntiga faz o GET /api/checkbem do sistema antigo (UPSTREAM_URL).
+func consultaAntiga(ctx context.Context, cpf string) (int, []byte, error) {
+	req, err := novaReqUpstream(ctx, http.MethodGet, "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode(), nil)
+	if err != nil {
+		return 0, nil, fmt.Errorf("erro ao montar a requisição")
+	}
+	return chamaUpstream(req)
+}
+
+// consultaLinha pergunta ao Conecta a operadora e a titularidade do número.
+// Sem o Conecta configurado devolve nil; uma falha vem dentro, em Erro.
+func consultaLinha(ctx context.Context, cpf, telefone string) *LinhaCliente {
+	if conecta == nil {
+		return nil
+	}
+	l := conecta.Linha(ctx, telefone, cpf)
+	if l.Erro != "" {
+		log.Printf("cpf=%s linha: %s", cpf, l.Erro)
+	}
+	return &l
+}
+
+// comLinha acrescenta operadora e titularidade aos dados do CPF, no mesmo
+// objeto que o agente já lê ("consulta.resposta").
+func comLinha(consulta []byte, l LinhaCliente) []byte {
+	var m map[string]any
+	if json.Unmarshal(consulta, &m) != nil {
+		return consulta
+	}
+	m["operadora"], m["titular"], m["linha"] = l.Operadora, l.Titular, l
+	return jsonSemEscape(m)
 }
 
 // enviaCadastroAntigo faz o POST /api/submit do sistema antigo (UPSTREAM_URL).
@@ -484,8 +549,18 @@ func resultadoGuardado(ctx context.Context, cpf string) (Guardado, bool) {
 func buscaRegistros(ctx context.Context, cpf string) ([]json.RawMessage, int, error) {
 	if conecta != nil {
 		regs, err := conecta.BuscarPropostas(ctx, cpf, "")
-		return regs, len(regs), err
+		if err == nil && len(regs) > 0 {
+			return regs, len(regs), nil
+		}
+		if err != nil {
+			log.Printf("resultado cpf=%s Conecta falhou (%v); lendo o sistema antigo", cpf, err)
+		}
 	}
+	return buscaRegistrosAntigo(ctx, cpf)
+}
+
+// buscaRegistrosAntigo lê /api/results do sistema antigo (UPSTREAM_URL).
+func buscaRegistrosAntigo(ctx context.Context, cpf string) ([]json.RawMessage, int, error) {
 	req, err := novaReqUpstream(ctx, http.MethodGet, "/api/results", nil)
 	if err != nil {
 		return nil, 0, fmt.Errorf("erro ao montar a requisição")

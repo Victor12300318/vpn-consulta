@@ -168,40 +168,65 @@ func (c *Conecta) ConsultarCPF(ctx context.Context, cpf string) (int, []byte, er
 	}), nil
 }
 
-// PedirScore consulta a operadora da linha e cria a proposta de score.
-// consulta é o corpo devolvido por ConsultarCPF. Devolve o status do envio,
-// um corpo com portabilidade e proposta, e o protocolo para acompanhar.
-func (c *Conecta) PedirScore(ctx context.Context, cpf, telefone string, consulta []byte) (int, []byte, string, error) {
+// LinhaCliente é o que /api/portabilidade diz da linha do cliente.
+type LinhaCliente struct {
+	Operadora string `json:"operadora"`
+	Titular   bool   `json:"titular"`      // a titularidade "confere" com o CPF
+	Situacao  string `json:"titularidade"` // como o portal escreveu (ex.: "confere")
+	Ativa     bool   `json:"ativa"`
+	Plano     string `json:"plano"`
+	JaPortado bool   `json:"ja_portado"`
+	Portada   string `json:"data_portabilidade,omitempty"`
+	Erro      string `json:"erro,omitempty"`
+}
+
+// Linha consulta a operadora e a titularidade do número para o CPF. Uma
+// falha volta em Erro: ela não impede a consulta do CPF.
+func (c *Conecta) Linha(ctx context.Context, numero, cpf string) LinhaCliente {
+	status, corpo, err := c.chamar(ctx, http.MethodPost, "/api/portabilidade", map[string]string{"numero": numero, "cpf": cpf})
+	if err != nil {
+		return LinhaCliente{Erro: "falha ao consultar a operadora: " + err.Error()}
+	}
+	var r struct {
+		OK           bool `json:"ok"`
+		Titularidade struct {
+			Situacao string `json:"situacao"`
+			Ativa    bool   `json:"ativa"`
+			Plano    string `json:"plano"`
+		} `json:"titularidade"`
+		Linha struct {
+			Operadora         string `json:"operadora"`
+			JaPortado         bool   `json:"jaPortado"`
+			DataPortabilidade string `json:"dataPortabilidade"`
+		} `json:"linha"`
+		Erro string `json:"erro"`
+	}
+	json.Unmarshal(corpo, &r)
+	l := LinhaCliente{
+		Operadora: r.Linha.Operadora, Situacao: r.Titularidade.Situacao,
+		Titular: strings.EqualFold(r.Titularidade.Situacao, "confere"),
+		Ativa:   r.Titularidade.Ativa, Plano: r.Titularidade.Plano,
+		JaPortado: r.Linha.JaPortado, Portada: r.Linha.DataPortabilidade,
+	}
+	if status != http.StatusOK || !r.OK || l.Operadora == "" {
+		l.Erro = r.Erro
+		if l.Erro == "" {
+			l.Erro = fmt.Sprintf("o portal não identificou a operadora da linha (status %d)", status)
+		}
+	}
+	return l
+}
+
+// PedirScore cria a proposta de score. consulta é o corpo devolvido por
+// ConsultarCPF e operadora a de Linha. Devolve o status da criação, a
+// resposta do portal e o protocolo para acompanhar.
+func (c *Conecta) PedirScore(ctx context.Context, cpf, telefone string, consulta []byte, operadora string) (int, []byte, string, error) {
 	var dados struct {
 		Pessoa pessoaConecta `json:"pessoa"`
 	}
 	json.Unmarshal(consulta, &dados)
 
-	// 1) Operadora atual da linha a portar (o telefone do cliente).
-	status, corpoPort, err := c.chamar(ctx, http.MethodPost, "/api/portabilidade", map[string]string{"numero": telefone, "cpf": cpf})
-	if err != nil {
-		return 0, nil, "", fmt.Errorf("consulta de operadora: %w", err)
-	}
-	var port struct {
-		OK           bool `json:"ok"`
-		Titularidade struct {
-			Situacao string `json:"situacao"`
-		} `json:"titularidade"`
-		Linha struct {
-			Operadora string `json:"operadora"`
-		} `json:"linha"`
-		Erro string `json:"erro"`
-	}
-	json.Unmarshal(corpoPort, &port)
-	if status != http.StatusOK || !port.OK || port.Linha.Operadora == "" {
-		motivo := port.Erro
-		if motivo == "" {
-			motivo = "o portal não identificou a operadora da linha"
-		}
-		return http.StatusUnprocessableEntity, jsonSemEscape(map[string]any{"erro": motivo, "portabilidade": corpoComoJSON(corpoPort)}), "", nil
-	}
-
-	// 2) Proposta só de score, como o portal envia pela tela de atendimento.
+	// Proposta só de score, como o portal envia pela tela de atendimento.
 	proposta := map[string]any{
 		"origem_envio": "PORTAL", "tipo_fluxo": "SCORE", "conexao_fast": false, "peso_prioridade": 0,
 		"cpf_cnpj": cpfFormatado(cpf), "nome_cliente": dados.Pessoa.Nome, "data_nascimento": dados.Pessoa.DataNascimento,
@@ -211,22 +236,18 @@ func (c *Conecta) PedirScore(ctx context.Context, cpf, telefone string, consulta
 		"produto": nil, "regra_id": nil, "tipo_fatura": "BOLETO",
 		"data_venda":        time.Now().In(fusoBrasilia).Format(time.DateOnly),
 		"tem_portabilidade": true, "numero_portabilidade": telefoneFormatado(telefone),
-		"operadora_atual_informada": port.Linha.Operadora, "portabilidade_antecipada": true,
+		"operadora_atual_informada": operadora, "portabilidade_antecipada": true,
 		"sms_previo": false, "possui_esim": false, "possui_numero_provisorio": false, "possui_nack": false,
 	}
-	status, corpoProp, err := c.chamar(ctx, http.MethodPost, "/api/conectatn/v1/propostas", proposta)
+	status, corpo, err := c.chamar(ctx, http.MethodPost, "/api/conectatn/v1/propostas", proposta)
 	if err != nil {
 		return 0, nil, "", fmt.Errorf("criação da proposta: %w", err)
 	}
 	var prop struct {
 		Protocolo string `json:"protocolo_interno"`
 	}
-	json.Unmarshal(corpoProp, &prop)
-	saida := jsonSemEscape(map[string]any{"portabilidade": corpoComoJSON(corpoPort), "proposta": corpoComoJSON(corpoProp)})
-	if status >= 200 && status <= 299 && prop.Protocolo == "" {
-		return http.StatusBadGateway, saida, "", nil // criada sem protocolo: não há como acompanhar
-	}
-	return status, saida, prop.Protocolo, nil
+	json.Unmarshal(corpo, &prop)
+	return status, corpo, prop.Protocolo, nil
 }
 
 // BuscarPropostas lista as propostas dos últimos 31 dias que batem com busca
