@@ -40,6 +40,11 @@ services:
     environment:
       - PORT=8080
       - UPSTREAM_URL=${UPSTREAM_URL:-http://192.168.101.37:8001}
+      # Portal Conecta: com login e senha, ele substitui o sistema acima na
+      # consulta do CPF, no pedido de score e no resultado.
+      - CONECTA_URL=${CONECTA_URL:-https://conecta.atnctc.com.br}
+      - CONECTA_LOGIN=${CONECTA_LOGIN:-}
+      - CONECTA_SENHA=${CONECTA_SENHA:-}
       # Saída pela VPN: proxy SOCKS5 do container acima.
       - HTTP_PROXY=socks5://consulta-vpn:1080
       - HTTPS_PROXY=socks5://consulta-vpn:1080

@@ -207,13 +207,22 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 1) Consulta os dados do CPF.
-	req, err := novaReqUpstream(r.Context(), http.MethodGet, "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode(), nil)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
-		return
+	// 1) Consulta os dados do CPF (no portal Conecta, se configurado).
+	var (
+		statusConsulta int
+		corpoConsulta  []byte
+		err            error
+	)
+	if conecta != nil {
+		statusConsulta, corpoConsulta, err = conecta.ConsultarCPF(r.Context(), cpf)
+	} else {
+		req, errReq := novaReqUpstream(r.Context(), http.MethodGet, "/api/checkbem?"+url.Values{"cpf": {cpf}}.Encode(), nil)
+		if errReq != nil {
+			writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
+			return
+		}
+		statusConsulta, corpoConsulta, err = chamaUpstream(req)
 	}
-	statusConsulta, corpoConsulta, err := chamaUpstream(req)
 	if err != nil {
 		log.Printf("cpf=%s erro na consulta: %v", cpf, err)
 		msg := "falha ao consultar o serviço (nada foi enviado): " + err.Error()
@@ -273,15 +282,72 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 	})
 
 	// Registros que o CPF já tem: o resultado desta consulta será um registro novo.
+	// No Conecta cada pedido vira uma proposta com protocolo próprio: não há
+	// linha antiga a separar.
 	var antes []json.RawMessage
 	erroAntes := ""
-	if rastrear {
+	if rastrear && conecta == nil {
 		if antes, err = orq.buscar(r.Context(), cpf); err != nil {
 			erroAntes = "cadastro enviado, mas não foi possível ler os resultados antes do envio (" + err.Error() + "); acompanhamento não iniciado"
 		}
 	}
 
 	// 2) Envia o cadastro com os dados da consulta.
+	var (
+		statusEnvio int
+		respEnvio   []byte
+		protocolo   string
+	)
+	if conecta != nil {
+		statusEnvio, respEnvio, protocolo, err = conecta.PedirScore(r.Context(), cpf, telefone, corpoConsulta)
+	} else {
+		statusEnvio, respEnvio, err = enviaCadastroAntigo(r.Context(), cpf, nome, nasc, mae, telefone)
+	}
+	if err != nil {
+		// Sem resposta não dá para saber se o sistema recebeu: não repetir às cegas.
+		log.Printf("cpf=%s erro no envio (pode ter sido recebido): %v", cpf, err)
+		saida["erro"] = "falha ao enviar o cadastro: " + err.Error() + ". O sistema pode ter recebido; confira em /resultado antes de reenviar"
+		acompanhamento(EtapaErro, saida["erro"].(string))
+		writeJSON(w, http.StatusFailedDependency, saida)
+		return
+	}
+
+	saida["envio"] = map[string]any{"status": statusEnvio, "resposta": corpoComoJSON(respEnvio)}
+	log.Printf("cpf=%s consulta=%d envio=%d protocolo=%s", cpf, statusConsulta, statusEnvio, protocolo)
+
+	if statusEnvio < 200 || statusEnvio > 299 {
+		var motivo struct {
+			Erro string `json:"erro"`
+		}
+		saida["erro"] = fmt.Sprintf("o sistema respondeu %d ao envio do cadastro", statusEnvio)
+		if json.Unmarshal(respEnvio, &motivo) == nil && motivo.Erro != "" {
+			saida["erro"] = saida["erro"].(string) + ": " + motivo.Erro
+		}
+		acompanhamento(EtapaErro, saida["erro"].(string))
+		writeJSON(w, http.StatusFailedDependency, saida)
+		return
+	}
+	saida["enviado"] = true
+	desfecho = "enviado"
+	if protocolo != "" {
+		saida["protocolo"] = protocolo
+	}
+	if erroAntes != "" {
+		acompanhamento(EtapaErro, erroAntes)
+	} else if id := acompanhamento(EtapaAguardando, "cadastro enviado; aguardando o resultado do sistema"); id != "" {
+		if conecta != nil {
+			go orq.AcompanharCom(id, cpf, nil, func(ctx context.Context, _ string) ([]json.RawMessage, error) {
+				return conecta.BuscarPropostas(ctx, protocolo)
+			})
+		} else {
+			go orq.Acompanhar(id, cpf, antes)
+		}
+	}
+	writeJSON(w, http.StatusOK, saida)
+}
+
+// enviaCadastroAntigo faz o POST /api/submit do sistema antigo (UPSTREAM_URL).
+func enviaCadastroAntigo(ctx context.Context, cpf, nome, nasc, mae, telefone string) (int, []byte, error) {
 	var corpoEnvio bytes.Buffer
 	enc := json.NewEncoder(&corpoEnvio)
 	enc.SetEscapeHTML(false)
@@ -295,41 +361,13 @@ func consultarHandler(w http.ResponseWriter, r *http.Request) {
 		Supervisao  string `json:"supervisao"`
 	}{cpf, nome, nasc, mae, telefone, colaborador, supervisao})
 
-	req, err = novaReqUpstream(r.Context(), http.MethodPost, "/api/submit", &corpoEnvio)
+	req, err := novaReqUpstream(ctx, http.MethodPost, "/api/submit", &corpoEnvio)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "erro ao montar a requisição")
-		return
+		return 0, nil, fmt.Errorf("erro ao montar a requisição")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", strings.TrimRight(upstreamURL, "/"))
-
-	statusEnvio, respEnvio, err := chamaUpstream(req)
-	if err != nil {
-		// Sem resposta não dá para saber se o sistema recebeu: não repetir às cegas.
-		log.Printf("cpf=%s erro no envio (pode ter sido recebido): %v", cpf, err)
-		saida["erro"] = "falha ao enviar o cadastro: " + err.Error() + ". O sistema pode ter recebido; confira em /resultado antes de reenviar"
-		acompanhamento(EtapaErro, saida["erro"].(string))
-		writeJSON(w, http.StatusFailedDependency, saida)
-		return
-	}
-
-	saida["envio"] = map[string]any{"status": statusEnvio, "resposta": corpoComoJSON(respEnvio)}
-	log.Printf("cpf=%s consulta=%d envio=%d", cpf, statusConsulta, statusEnvio)
-
-	if statusEnvio < 200 || statusEnvio > 299 {
-		saida["erro"] = fmt.Sprintf("o sistema respondeu %d ao envio do cadastro", statusEnvio)
-		acompanhamento(EtapaErro, saida["erro"].(string))
-		writeJSON(w, http.StatusFailedDependency, saida)
-		return
-	}
-	saida["enviado"] = true
-	desfecho = "enviado"
-	if erroAntes != "" {
-		acompanhamento(EtapaErro, erroAntes)
-	} else if id := acompanhamento(EtapaAguardando, "cadastro enviado; aguardando o resultado do sistema"); id != "" {
-		go orq.Acompanhar(id, cpf, antes)
-	}
-	writeJSON(w, http.StatusOK, saida)
+	return chamaUpstream(req)
 }
 
 // chamaUpstream executa a requisição e devolve status e corpo (até 1 MB).
@@ -444,6 +482,10 @@ func resultadoGuardado(ctx context.Context, cpf string) (Guardado, bool) {
 // buscaRegistros busca a lista completa em /api/results e devolve só os
 // registros do CPF, byte a byte como vieram, e o total da lista.
 func buscaRegistros(ctx context.Context, cpf string) ([]json.RawMessage, int, error) {
+	if conecta != nil {
+		regs, err := conecta.BuscarPropostas(ctx, cpf)
+		return regs, len(regs), err
+	}
 	req, err := novaReqUpstream(ctx, http.MethodGet, "/api/results", nil)
 	if err != nil {
 		return nil, 0, fmt.Errorf("erro ao montar a requisição")

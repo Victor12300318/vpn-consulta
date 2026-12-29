@@ -192,6 +192,12 @@ func (o *Orquestrador) Listar() []Acompanhamento {
 // um registro finalizado diferente de todos os de antes, ou qualquer registro
 // finalizado depois de o CPF ter aparecido "processando".
 func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
+	o.AcompanharCom(id, cpf, antes, o.buscar)
+}
+
+// AcompanharCom é Acompanhar lendo as linhas com buscar (no Conecta, só as
+// do protocolo da proposta criada).
+func (o *Orquestrador) AcompanharCom(id, cpf string, antes []json.RawMessage, buscar func(ctx context.Context, cpf string) ([]json.RawMessage, error)) {
 	vistos := make(map[string]bool, len(antes))
 	for _, r := range antes {
 		vistos[impressao(r)] = true
@@ -216,7 +222,7 @@ func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 		case <-t.C:
 		}
 
-		regs, err := o.buscar(ctx, cpf)
+		regs, err := buscar(ctx, cpf)
 		if err != nil {
 			if msg := err.Error(); msg != ultimoErro && ctx.Err() == nil {
 				ultimoErro = msg
@@ -238,6 +244,16 @@ func (o *Orquestrador) Acompanhar(id, cpf string, antes []json.RawMessage) {
 			}
 			if vistos[impressao(regs[i])] && !viuProcessando {
 				continue // ainda é o resultado de antes do envio
+			}
+			if strings.EqualFold(res.StatusProposta, "erro") {
+				// Falha técnica do robô: não é reprovação, então não diz
+				// "inelegível" a ninguém; o callback recebe ERRO.
+				o.atualizar(id, "o sistema falhou ao analisar o CPF: "+res.Observacao, func(a *Acompanhamento) {
+					a.Etapa = EtapaErro
+					a.Erro = "falha técnica na análise: " + res.Observacao
+				})
+				o.AvisarErro(id)
+				return
 			}
 			texto := textoContexto(res)
 			if guardavel(res) {
